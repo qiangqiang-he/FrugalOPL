@@ -1,0 +1,10 @@
+# The dense Qwen3.5 models share the text-only LoRA target expression.
+extends: qwen3_5_4b.yaml
+run:
+  group: Qwen3.5-9B
+  policy:
+    model_name_or_path: Qwen/Qwen3.5-9B
+actor:
+  engine:
+    # Co-located 9B Learner/optimizer also reside on an 80GB device.
+    gpu_memory_utilization: 0.65

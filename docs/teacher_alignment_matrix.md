@@ -1,4 +1,4 @@
-# FKL、Clip-OPSD、TRA、standard_OPSD、standard_FKL：当前三模型训练配置
+# FKL、Clip-OPSD、TRA、standard_OPSD、standard_FKL：Qwen3／Qwen3.5 训练配置
 
 三种算法正式命名为 **FKL**、**Clip-OPSD** 和 **Teacher reverse align（TRA）**。新配置、插件、训练状态和 SwanLab 指标使用这些名称；旧 TCA 入口继续兼容已有运行和检查点。
 
@@ -129,6 +129,16 @@ Qwen3-4B、8B 各补齐 n=0.1 八卡配置；既有 n=0.2 配置继续使用：
 | Qwen3-8B | [配置](../configs/training/tra/qwen3_8b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 42／待运行 |
 
 验证：145 项 WSL CPU 检查通过；1.7B 完成原生 Thinking 的双卡 2 次实际更新及短评测，覆盖三种提示角色、196 个 LoRA 层、CUDA Graph 和预取屏障。4B、8B 完成配置与 CPU 链路检查。正式八卡三组均待运行；临时检查点已清理，双卡已释放。
+
+新增 Qwen3.5 Thinking TRA，沿用 n=0.1、loss alpha=0.1、clip_grad_norm=0.05，学生／特权教师／评测均 Thinking。其他训练与评测设置保持不变，全部为八卡。LoRA 层名、原生模型形状与覆盖验证见 [详细说明](qwen35_thinking_tra.md)。
+
+| 模型 | Thinking TRA 八卡配置 | 文本 LoRA 层数 | 清单编号／状态 |
+| --- | --- | ---: | --- |
+| Qwen3.5-2B | [配置](../configs/training/tra/qwen3_5_2b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 186 | 43／待运行 |
+| Qwen3.5-4B | [配置](../configs/training/tra/qwen3_5_4b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 44／待运行 |
+| Qwen3.5-9B | [配置](../configs/training/tra/qwen3_5_9b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 45／待运行 |
+
+155 项 WSL CPU 检查通过，三模型的完整原生 LoRA 覆盖和实际权重形状均一致；2B 完成双卡两次实际更新及短评测，186 个 LoRA 层全部更新。4B、9B 完成原生结构与 CPU 优化检查，本次未启动新的 GPU 训练。测试检查点已清理，双卡已释放；正式八卡三组均待运行。
 
 ## 正式服务器启动：无 tmux
 
