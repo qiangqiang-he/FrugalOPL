@@ -2,9 +2,9 @@ extends:
   - ../../common/tra_8GPU.yaml
   - ../../models/qwen3_5_4b.yaml
 run:
-  name: tra_self_shot_n0p1_alpha0p1_Qwen3.5-4B_thinking_100steps_8gpus
+  name: tra_self_shot_n0p1_alpha0p1_Qwen3.5-4B_no-thinking_100steps_8gpus
   redis:
-    key_prefix: tra_qwen3_5_4b_thinking_n0p1_alpha0p1_100steps_8gpu
+    key_prefix: tra_qwen3_5_4b_no-thinking_n0p1_alpha0p1_100steps_8gpu
 learner:
   execution:
     clip_grad_norm: 0.05
@@ -13,6 +13,6 @@ learner:
 algorithm:
   plugin: TRASelfShotPlugin
   algo_name: tra_self_shot
-  enable_thinking: true
+  enable_thinking: false
   tra_ratio_power: 0.1
   tra_loss_alpha: 0.1

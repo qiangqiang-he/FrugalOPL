@@ -1,14 +1,14 @@
-# Qwen3.5 Thinking TRA：43–45
+# Qwen3.5 No thinking TRA：43–45
 
-三组均为八卡、同题 solution one-shot TRA，学生、特权教师和评测全部 Thinking。`n=0.1`、`loss alpha=0.1`、`clip_grad_norm=0.05`，沿用 100 steps、global batch 32 题×8 回复、训练上限 8192／评测上限 32768，初始及每 10 步 AMC23 → AIME24 Avg@16，每 10 步保存 LoRA。学习率 5e-6、LoRA r=64／alpha=128、dropout=0，Student top-512、支持集阈值 0.01。vLLM 保持 CUDA Graph，`enforce_eager=false`。
+三组均为八卡、同题 solution one-shot TRA，学生、特权教师和评测全部 No thinking。`n=0.1`、`loss alpha=0.1`、`clip_grad_norm=0.05`，沿用 100 steps、global batch 32 题×8 回复、训练上限 8192／评测上限 32768，初始及每 10 步 AMC23 → AIME24 Avg@16，每 10 步保存 LoRA。学习率 5e-6、LoRA r=64／alpha=128、dropout=0，Student top-512、支持集阈值 0.01。vLLM 保持 CUDA Graph，`enforce_eager=false`。
 
 9B 的 Actor 显存比例设为 0.65，适配 80GB 上 Learner／优化器共卡常驻；其余沿用 Qwen3.5 模型配置，包括 16 GiB KV cache 和最大并发 8。该设置不改变全局 batch、采样数或算法参数。
 
 | 编号 | 模型 | 八卡配置 | 文本 LoRA 层数 | 状态 |
 | --- | --- | --- | ---: | --- |
-| 43 | Qwen3.5-2B | [配置](../configs/training/tra/qwen3_5_2b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 186 | 待运行 |
-| 44 | Qwen3.5-4B | [配置](../configs/training/tra/qwen3_5_4b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 待运行 |
-| 45 | Qwen3.5-9B | [配置](../configs/training/tra/qwen3_5_9b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 待运行 |
+| 43 | Qwen3.5-2B | [配置](../configs/training/tra/qwen3_5_2b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 186 | 待运行 |
+| 44 | Qwen3.5-4B | [配置](../configs/training/tra/qwen3_5_4b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 待运行 |
+| 45 | Qwen3.5-9B | [配置](../configs/training/tra/qwen3_5_9b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml) | 248 | 待运行 |
 
 ## LoRA 层名与核验
 
@@ -30,33 +30,35 @@ Qwen3.5 使用混合 attention／DeltaNet 架构，包含视觉模块，原生�
 unset FRUGALOPL_TEACHER_MODEL_PATH
 export FRUGALOPL_MODEL_PATH="${FRUGALOPL_MODELS_ROOT}/Qwen3.5-2B"
 # 编号 43
-bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_2b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
+bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_2b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
 ```
 
 ```bash
 unset FRUGALOPL_TEACHER_MODEL_PATH
 export FRUGALOPL_MODEL_PATH="${FRUGALOPL_MODELS_ROOT}/Qwen3.5-4B"
 # 编号 44
-bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_4b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
+bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_4b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
 ```
 
 ```bash
 unset FRUGALOPL_TEACHER_MODEL_PATH
 export FRUGALOPL_MODEL_PATH="${FRUGALOPL_MODELS_ROOT}/Qwen3.5-9B"
 # 编号 45
-bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_9b_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
+bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_9b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
 ```
 
-SwanLab 仍为公开 TCPO Project，group 为各模型名称，run name 含 `thinking`；不上传模型路径或提示内容。
+SwanLab 仍为公开 TCPO Project，group 为各模型名称，run name 含 `no-thinking`；不上传模型路径或提示内容。
 
 ## 本地验证与正式运行边界
 
 完整原生架构的 LoRA 检查覆盖 2B／4B／9B。GPU 轻量验证使用 2B 作为相同算法流程的小模型，双卡通过 tmux，2 题×4 回复、2 次更新、训练／评测生成上限 256／128，正式八卡和完整长序列由用户部署。
 
 ```bash
-bash scripts/start_train.sh --tmux tests/configs/qwen35_thinking/qwen3_5_2b.yaml
+bash scripts/start_train.sh --tmux tests/configs/qwen35_no_thinking/qwen3_5_2b.yaml
 ```
 
-测试配置、原生层名报告及输出仅保留在本地 `tests/outputs/qwen35_thinking_20261130/`，不提交 GitHub。
+测试配置、原生层名报告及输出仅保留在本地 `tests/outputs/qwen35_no_thinking_20261130/`，不提交 GitHub。
 
-2026-11-30 验证完成：155 项 WSL CPU 检查通过，包含三模型全结构 LoRA 覆盖、真实权重形状、缩小原生架构两次更新、Thinking 提示和配置协议。Qwen3.5-2B 完成双 RTX 4090 上两次实际更新及两轮短评测，186 个 LoRA 层全部产生有限更新，检查点可热加载，loss 为 raw loss 的 0.1 倍；原生师生及评测 Thinking、各数据集截断率、CUDA Graph 和评测预取屏障均通过。4B、9B 未启动新的 GPU 训练，正式八卡三组均待运行。测试为离线记录，没有新增云端测试 run；临时检查点已清理，双卡已释放。
+三组均显式设置 `algorithm.enable_thinking: false`，学生生成、特权教师评分和定期评测共享该值；SwanLab 公开配置为 `no-thinking`。编号 43–45 保持不变，配置及启动路径中的模式名同步改为 `no_thinking`。
+
+2026-11-30 No thinking 修正版验证：155 项 WSL CPU 检查通过，覆盖三个模型的完整 LoRA 结构、权重形状、原生提示模板及 CPU 更新。2B 另完成双 RTX 4090 上两次实际更新及两轮短评测，实际审计学生／教师／评测三类提示均为 No thinking，186 个 LoRA 层全部更新，CUDA Graph、检查点热加载和评测预取屏障通过。4B、9B 本轮仅执行结构与 CPU 验证；正式八卡三组均待运行。测试离线记录，临时检查点已清理，双卡已释放。
