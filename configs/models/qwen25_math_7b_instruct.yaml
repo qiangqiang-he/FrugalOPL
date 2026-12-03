@@ -1,0 +1,6 @@
+run:
+  group: Qwen2.5-Math-7B-Instruct
+  policy:
+    model_name_or_path: Qwen/Qwen2.5-Math-7B-Instruct
+algorithm:
+  enable_thinking: false

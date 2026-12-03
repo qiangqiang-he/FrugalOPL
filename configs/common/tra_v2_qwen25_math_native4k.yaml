@@ -1,0 +1,22 @@
+# Qwen2.5-Math: preserve the native total context window in train and eval.
+extends: tra_v2_8GPU.yaml
+controller:
+  data:
+    max_context_length: 4096
+    max_prompt_length: 4095
+    max_response_length: 4096
+actor:
+  engine:
+    max_model_len: 4096
+    gpu_memory_utilization: 0.60
+  evaluation:
+    generation:
+      max_response_length: 4096
+learner:
+  max_sequence_length: 4096
+  checkpoint:
+    periodic_max_keep: 1
+algorithm:
+  tra_v2_gain: 20.0
+  training_sampling:
+    max_tokens: 4096

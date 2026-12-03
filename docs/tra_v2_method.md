@@ -14,6 +14,12 @@ Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 
 
 200 步正式实验记录在 [TRA_v2 / Qwen2.5-Math-1.5B-Instruct](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。评估现已明确执行“截断即错误”，包括文本已出现正确答案的情况；旧评估缓存重载时也会纠正评分，保留原回复和完整性校验。启动阶段复核了完整基线的 640 条 AMC23 与 480 条 AIME24 回复：7 条及 11 条截断均原本计错，基线指标未因此改变。
 
+实验 7–9 按用户选择启用 `learner.checkpoint.periodic_max_keep: 1`：每 10 步的 LoRA 全部保留，仅保留最新已确认的定期完整恢复状态。清理前验证新状态中的步数、optimizer、RNG，以及旧 LoRA 的副本与校验和；LoRA 位于 `eval_adapters/step_N`，没有相同评估副本时归档到 `checkpoint_adapters/step_N`。旧节点仍可加载评估，但无法精确恢复其优化器状态。日志、逐样本结果和模型目录保留。
+
+`learner.checkpoint.max_keep` 只管理 Actor 发布的滚动池；同步训练仍须保留框架要求的至少 4 份滚动状态，以保证 adapter 交接与恢复，不能用它限制定期快照。未配置 `periodic_max_keep` 的其他实验继续保留全部定期快照。支持 reflink 的文件系统使用独立的写时复制文件保存快照，其他文件系统正常复制。已启动的实验 7 通过同一清理函数的 tmux 辅助进程应用此存储策略，无需重启训练或更改算法参数。
+
+实验 8、9 分别增加 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，将推进强度改为 `gain=20`，保留实验 7 的原生上下文、采样、batch、学习率和评估口径。配置继承展开及与实验 7 的逐字段差异检查通过；Qwen2 微型模型已验证推进幅度 0.2、5、20 下的真实 LoRA 梯度、基础权重冻结及 adapter 重载。GPU 执行路径沿用已通过的双卡原生 4K 实验；新增两份八卡配置尚未在 H800 上运行。
+
 算法名称为 `tra_v2`，插件为 `TRAV2Plugin`。训练与评估统一记录到 SwanLab `qhe/TRA_v2`；`run.group` 按模型区分，实验名称同时包含编号与 Thinking 模式。GitHub 分支为 `TCPO_v1`。
 
 ## 目标与三个超参

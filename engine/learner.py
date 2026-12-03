@@ -3229,7 +3229,8 @@ class Learner:
 
         ``max_keep`` controls only the rolling Actor publication directory.
         Scheduled checkpoints retain adapter, optimizer, scheduler and RNG
-        state together under the run's ``checkpoints`` directory.
+        state together under the run's ``checkpoints`` directory. Optional
+        ``periodic_max_keep`` is applied after Controller acknowledgement.
         """
 
         interval = self.save_ckpt_interval
@@ -3246,7 +3247,11 @@ class Learner:
         destination.parent.mkdir(parents=True, exist_ok=True)
         staging = destination.parent / f".step_{self.global_step}.copy-{uuid.uuid4().hex}"
         try:
-            shutil.copytree(source, staging)
+            # Reflinks preserve immutable, independent checkpoint files while
+            # avoiding duplicate disk blocks on filesystems that support them.
+            from utils.checkpoint_retention import clone_or_copy
+
+            shutil.copytree(source, staging, copy_function=clone_or_copy)
             self._validate_complete_checkpoint(staging)
             os.replace(staging, destination)
         except Exception as error:
@@ -3294,6 +3299,14 @@ class Learner:
             )
             if step != confirmed_step and not teacher_checkpoint:
                 shutil.rmtree(stale)
+
+        periodic_keep = self.checkpoint_cfg.get("periodic_max_keep")
+        if periodic_keep is not None and confirmed_step is not None:
+            from utils.checkpoint_retention import prune_periodic
+
+            # Publication can precede Controller acknowledgement. Only prune
+            # through its durable step, preserving any newer pending snapshot.
+            prune_periodic(summary_path.parent, keep=periodic_keep, confirmed_step=confirmed_step)
 
     def initialize_distributed(self) -> None:
         """Initialize this Learner's explicit process group, including rank zero alone."""

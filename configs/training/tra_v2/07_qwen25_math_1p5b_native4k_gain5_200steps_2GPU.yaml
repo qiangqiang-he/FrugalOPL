@@ -28,6 +28,10 @@ actor:
 learner:
   gpu_ids: [0, 1]
   max_sequence_length: 4096
+  checkpoint:
+    # Every evaluation LoRA remains available; only the newest confirmed
+    # periodic snapshot retains optimizer/RNG recovery payloads.
+    periodic_max_keep: 1
   distributed:
     master_port: 31007
 algorithm:
