@@ -20,6 +20,8 @@ Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 
 
 实验 8、9 分别增加 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，将推进强度改为 `gain=20`，保留实验 7 的原生上下文、采样、batch、学习率和评估口径。配置继承展开及与实验 7 的逐字段差异检查通过；Qwen2 微型模型已验证推进幅度 0.2、5、20 下的真实 LoRA 梯度、基础权重冻结及 adapter 重载。GPU 执行路径沿用已通过的双卡原生 4K 实验；新增两份八卡配置尚未在 H800 上运行。
 
+正式实验第 40 步另做了 LoRA 生效审计：两种 Qwen2.5-Math 模型实际权重均匹配 `q_proj/k_proj/v_proj/o_proj/gate_proj/up_proj/down_proj`，28 层共 196 组目标模块；rank64 的 adapter 参数量分别为 73,859,072 与 161,480,704。1.5B 的 392 个 A/B 张量相对初始状态全部变化，196 个 B 矩阵均非零。用该 adapter 在远端 CPU 上对同一输入切换开/关，末位置 logits 平均绝对差 0.127934、最大差 1.639050、KL(adapter‖base)=0.004360；再次关闭 adapter 后精确恢复 base 输出。此为单输入功能检查，不是评测指标。两张 GPU 的训练/评估策略版本均核对通过，Actor 已加载至 step48，日志未出现退回 base 的记录。
+
 算法名称为 `tra_v2`，插件为 `TRAV2Plugin`。训练与评估统一记录到 SwanLab `qhe/TRA_v2`；`run.group` 按模型区分，实验名称同时包含编号与 Thinking 模式。GitHub 分支为 `TCPO_v1`。
 
 ## 目标与三个超参
