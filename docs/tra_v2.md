@@ -1,8 +1,8 @@
 # TRA_v2 实验启动清单
 
-全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6、8–10 使用八卡共卡，实验 7 使用双卡共卡。
+全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6、8–13 使用八卡共卡，实验 7 使用双卡共卡。
 
-初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6、10 使用 32K 回复预算；实验 7–9 的训练和评估均按原生 **4K 总上下文（prompt + 回复）**运行。SwanLab Project 为 **TRA_v2**，按模型分组。
+初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6、10–13 使用 32K 回复预算；实验 7–9 的训练和评估均按原生 **4K 总上下文（prompt + 回复）**运行。SwanLab Project 为 **TRA_v2**，按模型分组。
 
 共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`、**`tra_v2_gain: 20`（全部配置统一）**。
 
@@ -18,6 +18,9 @@
 | [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [10](#10-qwen3-4b-instruct-2507--no-thinking) | Qwen3-4B-Instruct-2507 | No thinking | 8 | 20 | 回复 8K | 回复 32K | 待运行 |
+| [11](#11-deepseek-r1-distill-qwen-15b--原生推理) | DeepSeek-R1-Distill-Qwen-1.5B | 原生 R1 推理 | 8 | 20 | 回复 8K | 回复 32K | 单卡通过；八卡待运行 |
+| [12](#12-deepseek-r1-distill-qwen-7b--原生推理) | DeepSeek-R1-Distill-Qwen-7B | 原生 R1 推理 | 8 | 20 | 回复 8K | 回复 32K | 单卡通过；八卡待运行 |
+| [13](#13-olmo-3-7b-instruct) | Olmo-3-7B-Instruct | 原生 Instruct | 8 | 20 | 回复 8K | 回复 32K | 单卡通过；八卡待运行 |
 
 命令均在仓库根目录执行。先设置一次仓库外的凭据文件路径：
 
@@ -117,6 +120,33 @@ bash scripts/start_train.sh configs/training/tra_v2/09_qwen25_math_7b_native4k_g
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-4B-Instruct-2507
 bash scripts/start_train.sh configs/training/tra_v2/10_qwen3_4b_instruct_2507_no_thinking_200steps_8GPU.yaml
+```
+
+## 11. DeepSeek-R1-Distill-Qwen-1.5B · 原生推理
+
+训练回复预算 **8K**，评估回复预算 **32K**；`tra_v2_gain: 20`，使用原生 R1 聊天模板。[配置文件](../configs/training/tra_v2/11_deepseek_r1_distill_qwen_1p5b_native_200steps_8GPU.yaml)
+
+```bash
+export FRUGALOPL_MODEL_PATH=/your/existing/models/DeepSeek-R1-Distill-Qwen-1.5B
+bash scripts/start_train.sh configs/training/tra_v2/11_deepseek_r1_distill_qwen_1p5b_native_200steps_8GPU.yaml
+```
+
+## 12. DeepSeek-R1-Distill-Qwen-7B · 原生推理
+
+训练回复预算 **8K**，评估回复预算 **32K**；`tra_v2_gain: 20`，使用原生 R1 聊天模板。[配置文件](../configs/training/tra_v2/12_deepseek_r1_distill_qwen_7b_native_200steps_8GPU.yaml)
+
+```bash
+export FRUGALOPL_MODEL_PATH=/your/existing/models/DeepSeek-R1-Distill-Qwen-7B
+bash scripts/start_train.sh configs/training/tra_v2/12_deepseek_r1_distill_qwen_7b_native_200steps_8GPU.yaml
+```
+
+## 13. Olmo-3-7B-Instruct
+
+训练回复预算 **8K**，评估回复预算 **32K**；`tra_v2_gain: 20`，使用原生 Instruct 聊天模板。[配置文件](../configs/training/tra_v2/13_olmo3_7b_instruct_200steps_8GPU.yaml)
+
+```bash
+export FRUGALOPL_MODEL_PATH=/your/existing/models/Olmo-3-7B-Instruct
+bash scripts/start_train.sh configs/training/tra_v2/13_olmo3_7b_instruct_200steps_8GPU.yaml
 ```
 
 [算法与验证记录](tra_v2_method.md)

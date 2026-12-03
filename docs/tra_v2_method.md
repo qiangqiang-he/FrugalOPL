@@ -75,3 +75,23 @@ $$
 双卡实测使用与正式配置相同的算法源码和启动脚本，缩小了 batch 和生成长度；**尚未在八卡 H800 上实测，也未在双卡上验证完整 16K 训练峰值或完成六组 200 步正式实验。** 八卡完整预算下的峰值显存、通信与吞吐由目标环境确认。
 
 远端验证目录：`/root/projects/FrugalOPL-tra-v2-20261203`。原始日志、回复、LoRA 和恢复状态保留远端；本机仅保留派生审计结论。`tests/` 下的验证脚本、配置和产物均不提交 GitHub。
+
+## DeepSeek 与 Olmo 的 LoRA 验证（实验 11–13）
+
+三组均在远程单卡 **48 GB RTX 4090** 上使用正式的 **LoRA rank64/alpha128、gain20** 完成两步训练、初始及每步评估、adapter 发布与加载；vLLM 使用 CUDA Graph。每步为 GSM8K 2题×4回复，训练/评估回复上限1024，单次评估上限仍为64。正式配置保留200步、32题×8回复、训练8K/评估32K以及每10步AMC23/AIME24 Avg@16。
+
+实际逐层匹配 `q_proj/k_proj/v_proj/o_proj/gate_proj/up_proj/down_proj`，校验每个 A/B 矩阵的形状及训练前后变化；所有线性分支的 $2B(Ax)$ 探针均非零。另用真实训练 adapter 在 CPU float32 下对同一输入做开/关检查，再次关闭均精确恢复 base 输出。表中差值为该输入末位置 logits 的平均绝对差。
+
+| 模型 | 层数 | LoRA投影组数 | 已更新A/B张量 | LoRA参数 | 开关logits均差 | 实测记录 |
+|---|---:|---:|---:|---:|---:|---|
+| DeepSeek-R1-Distill-Qwen-1.5B | 28 | 196 | 392/392 | 73,859,072 | 0.036470 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/gqxbpxfq/chart) |
+| DeepSeek-R1-Distill-Qwen-7B | 28 | 196 | 392/392 | 161,480,704 | 0.056300 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/ezpvxta6/chart) |
+| Olmo-3-7B-Instruct | 32 | 224 | 448/448 | 159,907,840 | 0.023893 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/1q7n2uyd/chart) |
+
+核对了 vLLM 的实际模型注册与 `qkv_proj`、`gate_up_proj` 打包映射；Olmo3 在该版本由 `Olmo2ForCausalLM` 实现接入。三组 Actor 均实际加载至 step2，训练和评估策略版本一致，日志无退回 base 记录。SwanLab API 已逐点核对梯度、gain与推进幅度，三组状态均为FINISHED。
+
+GPU监控间隔0.5秒，观察到的显存峰值37.43 GiB、最低空闲10.56 GiB，保留3 GiB安全线，保护未触发。环境为PyTorch2.10.0+cu129、Transformers5.9.0、vLLM0.19.1、DeepSpeed0.19.7。7B正式配置的Actor显存比例为0.70，给共卡Learner及交接留出空间；八卡H800峰值显存、通信与吞吐由目标环境确认。
+
+首次启动在模型加载前因本机GSM8K为最终答案格式而停止。新增显式`record_format: answer_only`后，以已知答案的boxed文本作为测试Teacher特权参考；原始题目、答案和数据文件保持不变。CPU回归同时覆盖标准GSM8K完整解答格式、零答案、默认raw行为及截断计错。正式实验继续使用原训练集的完整`solution`；本节验证的是LoRA训练与交接链路。
+
+Olmo在远端直接下载，三个权重分片与官方Hugging Face固定版本`6e5971d9eba42665f5bd5a0fcf047f299ce1dccc`的SHA256逐一匹配。模型、日志、逐样本回复、LoRA和恢复状态均保留远端，本机只保存精简结论。

@@ -1,0 +1,13 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/olmo3_7b_instruct.yaml
+run:
+  name: TRA_v2_13_Olmo-3-7B-Instruct_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_13_olmo3_7b_instruct
+actor:
+  engine:
+    gpu_memory_utilization: 0.70
+learner:
+  distributed:
+    master_port: 30013

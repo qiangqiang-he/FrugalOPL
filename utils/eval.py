@@ -169,6 +169,8 @@ def load_dataset_records(
 
     Evaluation remains strict unless ``drop_missing_answer`` is explicitly set.
     A numeric zero is a valid answer; missing, null and blank answers are not.
+    Opt-in record formats expose GSM8K worked solutions or final-answer-only
+    privilege; the raw default and source files are unchanged.
     """
 
     cfg = _as_mapping(dataset_config, "evaluation dataset")
@@ -178,6 +180,9 @@ def load_dataset_records(
         raise FileNotFoundError(f"Evaluation dataset does not exist: {dataset_path}")
 
     raw_records = _extract_record_list(_read_json_records(dataset_path), dataset_path)
+    record_format = cfg.get("record_format", "raw")
+    if not isinstance(record_format, str) or record_format not in {"raw", "gsm8k", "answer_only"}:
+        raise ValueError("dataset record_format must be 'raw', 'gsm8k' or 'answer_only'.")
     drop_missing_answer = cfg.get("drop_missing_answer", False)
     if not isinstance(drop_missing_answer, bool):
         raise ValueError("dataset drop_missing_answer must be boolean.")
@@ -213,6 +218,27 @@ def load_dataset_records(
             raise ValueError(f"Dataset record {index} in {dataset_path} needs a non-empty string 'question'.")
         if "answer" not in record or record["answer"] is None:
             raise ValueError(f"Dataset record {index} in {dataset_path} needs a non-null 'answer'.")
+        if record_format == "gsm8k":
+            # The canonical GSM8K answer contains the worked solution followed
+            # by #### and its final value. Keep the source files untouched and
+            # expose the two distinct fields required by privileged training.
+            answer = record["answer"]
+            if not isinstance(answer, str) or "####" not in answer:
+                raise ValueError(f"GSM8K record {index} requires a worked answer followed by ####.")
+            reasoning, final_answer = answer.rsplit("####", 1)
+            if not reasoning.strip() or not final_answer.strip():
+                raise ValueError(f"GSM8K record {index} has an empty solution or final answer.")
+            record["solution"] = answer
+            record["answer"] = final_answer.strip()
+        elif record_format == "answer_only":
+            answer = record["answer"]
+            if (isinstance(answer, bool) or not isinstance(answer, (str, int, float))
+                    or (isinstance(answer, float) and not math.isfinite(answer))
+                    or not str(answer).strip()):
+                raise ValueError(f"Answer-only record {index} requires a non-empty scalar answer.")
+            # Explicit answer-only privilege supplies the known final answer,
+            # without claiming that a worked reference solution was provided.
+            record["solution"] = "\\boxed{" + str(answer).strip() + "}"
         records.append(record)
 
     if not records:

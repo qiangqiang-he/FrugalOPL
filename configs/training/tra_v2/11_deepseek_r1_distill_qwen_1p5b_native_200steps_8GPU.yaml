@@ -1,0 +1,10 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/deepseek_1p5b.yaml
+run:
+  name: TRA_v2_11_DeepSeek-R1-Distill-Qwen-1.5B_native_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_11_deepseek_r1_distill_qwen_1p5b
+learner:
+  distributed:
+    master_port: 30011
