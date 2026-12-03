@@ -14,7 +14,7 @@
 | [4](#4-qwen3-17b--thinking) | Qwen3-1.7B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
 | [5](#5-qwen3-4b--thinking) | Qwen3-4B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
 | [6](#6-qwen3-8b--thinking) | Qwen3-8B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
-| [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **20** | 总上下文 4K | 总上下文 4K | **[运行中：第51步起20](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
+| [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **20** | 总上下文 4K | 总上下文 4K | **[已暂停：66/200步](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
 | [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [10](#10-qwen3-4b-instruct-2507--no-thinking) | Qwen3-4B-Instruct-2507 | No thinking | 8 | 20 | 回复 8K | 回复 32K | 待运行 |
@@ -88,7 +88,7 @@ bash scripts/start_train.sh configs/training/tra_v2/06_qwen3_8b_thinking_200step
 
 `tra_v2_gain: 20`。训练和评估的 **prompt + 回复总长度不超过 4096**，按每题实际 prompt 计算回复上限；训练还会为教师示例预留空间，不做上下文扩展。[配置文件](../configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain20_200steps_2GPU.yaml)
 
-**双卡续训**：[SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。已有第1–50步使用gain=5；用户要求统一改为20后，从第51步使用gain=20接续。保留已有LoRA、优化器、步数和数据游标；下方正式命令用于从头运行全程gain=20。
+**双卡实验已按用户要求暂停（2026-12-04）**：[SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。完成66/200步，最新完整评估为第60步；第66步LoRA、优化器和随机数恢复状态已核验保留，训练进程已退出、双卡显存已释放。第1–50步使用gain=5，第51–66步使用gain=20，优化器、步数和数据游标连续。下方正式命令用于从头运行全程gain=20。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-1.5B-Instruct
