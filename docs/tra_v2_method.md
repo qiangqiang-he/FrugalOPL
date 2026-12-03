@@ -8,7 +8,7 @@
 
 本次数据检查覆盖全部 29,434 条训练记录：学生 prompt 最长 1787 tokens，教师不可裁剪部分最长 3556 tokens，全部可以在上述预算内运行，无需删除或截断题目。预算策略随算法状态保存，续训会核对总上下文与 prompt 上限。该可选项未设置时，实验 1–6 的行为不变。
 
-实验 7 保持全局 32 题 × 8 回复、LoRA64/128、学习率 2e-5、C=4、tau=100、每10步 AMC23/AIME24 Avg@16；gain=5，Actor/Learner 同用 GPU 0、1，CUDA Graph 开启。
+实验 7 保持全局 32 题 × 8 回复、LoRA64/128、学习率 2e-5、C=4、tau=100、每10步 AMC23/AIME24 Avg@16；当前配置gain=20，Actor/Learner 同用 GPU 0、1，CUDA Graph 开启。已有训练的第1–50步使用旧gain=5，按用户要求从第51步切换到20，接续原有LoRA、优化器、数据游标和步数；不能将该历史当作全程gain=20的结果。
 
 Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 实测已正常完成 1 步优化、更新后 adapter 加载和 AMC23/AIME24 小样本评估，392 个 LoRA 张量有效、196 个 B 矩阵非零，完整 optimizer/RNG/算法状态及 CUDA Graph 经审计通过：[验证记录](https://swanlab.cn/@qhe/TRA_v2/runs/cprevkpa/chart)。
 
@@ -16,7 +16,7 @@ Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 
 
 实验 7–9 按用户选择启用 `learner.checkpoint.periodic_max_keep: 1`：每 10 步的 LoRA 全部保留，仅保留最新已确认的定期完整恢复状态。清理前验证新状态中的步数、optimizer、RNG，以及旧 LoRA 的副本与校验和；LoRA 位于 `eval_adapters/step_N`，没有相同评估副本时归档到 `checkpoint_adapters/step_N`。旧节点仍可加载评估，但无法精确恢复其优化器状态。日志、逐样本结果和模型目录保留。
 
-`learner.checkpoint.max_keep` 只管理 Actor 发布的滚动池；同步训练仍须保留框架要求的至少 4 份滚动状态，以保证 adapter 交接与恢复，不能用它限制定期快照。未配置 `periodic_max_keep` 的其他实验继续保留全部定期快照。支持 reflink 的文件系统使用独立的写时复制文件保存快照，其他文件系统正常复制。已启动的实验 7 通过同一清理函数的 tmux 辅助进程应用此存储策略，无需重启训练或更改算法参数。
+`learner.checkpoint.max_keep` 只管理 Actor 发布的滚动池；同步训练仍须保留框架要求的至少 4 份滚动状态，以保证 adapter 交接与恢复，不能用它限制定期快照。未配置 `periodic_max_keep` 的其他实验继续保留全部定期快照。支持 reflink 的文件系统使用独立的写时复制文件保存快照，其他文件系统正常复制。实验7的旧进程最初通过同一清理函数的tmux辅助进程应用此策略；此次切换gain后，续训直接使用Learner内置策略，辅助清理进程退出，避免并发清理。
 
 实验 8、9 分别增加 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，将推进强度改为 `gain=20`，保留实验 7 的原生上下文、采样、batch、学习率和评估口径。配置继承展开及与实验 7 的逐字段差异检查通过；Qwen2 微型模型已验证推进幅度 0.2、5、20 下的真实 LoRA 梯度、基础权重冻结及 adapter 重载。GPU 执行路径沿用已通过的双卡原生 4K 实验；新增两份八卡配置尚未在 H800 上运行。
 
@@ -44,7 +44,7 @@ $$
 | `algorithm.tra_v2_gain` | 对数推进强度 $A$ | 20 |
 | `algorithm.tra_v2_tau` | 时间尺度 $\tau$ | 100 |
 
-Thinking 配置仅将 $A$ 改为 5。$t$ 是已执行的逻辑优化步：第 1 步使用 $A\ln(1+1/\tau)$，第 200 步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和 Thinking 模式；评估不会推进时钟。
+**所有当前配置（包括 Thinking）统一使用 $A=20$。** $t$ 是已执行的逻辑优化步：第 1 步使用 $A\ln(1+1/\tau)$，第 200 步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和 Thinking 模式；评估不会推进时钟。实验7此次切换是用户明确要求的超参修改，通过留档的一次性恢复状态迁移执行；常规恢复仍拒绝超参不匹配。
 
 三个参数均为正有限数。可在任一编号配置的 `algorithm` 下分别覆盖 `tra_v2_clip`、`tra_v2_gain`、`tra_v2_tau`；共同默认值位于 `configs/common/tra_v2_8GPU.yaml`。
 

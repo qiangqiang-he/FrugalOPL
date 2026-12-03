@@ -4,17 +4,17 @@
 
 初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6 使用 32K 回复预算；实验 7–9 的训练和评估均按原生 **4K 总上下文（prompt + 回复）**运行。SwanLab Project 为 **TRA_v2**，按模型分组。
 
-共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`。推进强度 `tra_v2_gain` 在各实验下列出。
+共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`、**`tra_v2_gain: 20`（全部配置统一）**。
 
 | 编号 | 模型 | 模式 | GPU | gain | 训练预算 | 评估预算 | 状态 |
 |---:|---|---|---:|---:|---|---|---|
 | [1](#1-qwen3-17b--no-thinking) | Qwen3-1.7B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
 | [2](#2-qwen3-4b--no-thinking) | Qwen3-4B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
 | [3](#3-qwen3-8b--no-thinking) | Qwen3-8B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
-| [4](#4-qwen3-17b--thinking) | Qwen3-1.7B | Thinking | 8 | 5 | 回复 16K | 回复 32K | 已配置 |
-| [5](#5-qwen3-4b--thinking) | Qwen3-4B | Thinking | 8 | 5 | 回复 16K | 回复 32K | 已配置 |
-| [6](#6-qwen3-8b--thinking) | Qwen3-8B | Thinking | 8 | 5 | 回复 16K | 回复 32K | 已配置 |
-| [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **5** | 总上下文 4K | 总上下文 4K | **[正在运行](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
+| [4](#4-qwen3-17b--thinking) | Qwen3-1.7B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
+| [5](#5-qwen3-4b--thinking) | Qwen3-4B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
+| [6](#6-qwen3-8b--thinking) | Qwen3-8B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
+| [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **20** | 总上下文 4K | 总上下文 4K | **[运行中：第51步起20](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
 | [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 
@@ -55,7 +55,7 @@ bash scripts/start_train.sh configs/training/tra_v2/03_qwen3_8b_no_thinking_200s
 
 ## 4. Qwen3-1.7B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 5`。[配置文件](../configs/training/tra_v2/04_qwen3_1p7b_thinking_200steps_8GPU.yaml)
+训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/04_qwen3_1p7b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-1.7B
@@ -64,7 +64,7 @@ bash scripts/start_train.sh configs/training/tra_v2/04_qwen3_1p7b_thinking_200st
 
 ## 5. Qwen3-4B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 5`。[配置文件](../configs/training/tra_v2/05_qwen3_4b_thinking_200steps_8GPU.yaml)
+训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/05_qwen3_4b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-4B
@@ -73,7 +73,7 @@ bash scripts/start_train.sh configs/training/tra_v2/05_qwen3_4b_thinking_200step
 
 ## 6. Qwen3-8B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 5`。[配置文件](../configs/training/tra_v2/06_qwen3_8b_thinking_200steps_8GPU.yaml)
+训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/06_qwen3_8b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-8B
@@ -82,13 +82,13 @@ bash scripts/start_train.sh configs/training/tra_v2/06_qwen3_8b_thinking_200step
 
 ## 7. Qwen2.5-Math-1.5B-Instruct · 双卡 · 原生 4K
 
-`tra_v2_gain: 5`。训练和评估的 **prompt + 回复总长度不超过 4096**，按每题实际 prompt 计算回复上限；训练还会为教师示例预留空间，不做上下文扩展。[配置文件](../configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain5_200steps_2GPU.yaml)
+`tra_v2_gain: 20`。训练和评估的 **prompt + 回复总长度不超过 4096**，按每题实际 prompt 计算回复上限；训练还会为教师示例预留空间，不做上下文扩展。[配置文件](../configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain20_200steps_2GPU.yaml)
 
-**正在双卡上运行**：[SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。
+**双卡续训**：[SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。已有第1–50步使用gain=5；用户要求统一改为20后，从第51步使用gain=20接续。保留已有LoRA、优化器、步数和数据游标；下方正式命令用于从头运行全程gain=20。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-1.5B-Instruct
-bash scripts/start_train.sh configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain5_200steps_2GPU.yaml
+bash scripts/start_train.sh configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain20_200steps_2GPU.yaml
 ```
 
 ## 8. Qwen2.5-Math-1.5B-Instruct · 八卡 · gain=20

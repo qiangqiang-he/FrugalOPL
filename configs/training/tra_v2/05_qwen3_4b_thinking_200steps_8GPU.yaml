@@ -14,6 +14,6 @@ controller:
     max_response_length: 16384
 algorithm:
   enable_thinking: true
-  tra_v2_gain: 5.0
+  tra_v2_gain: 20.0
   training_sampling:
     max_tokens: 16384
