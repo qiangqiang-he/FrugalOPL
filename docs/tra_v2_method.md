@@ -18,7 +18,7 @@ Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 
 
 `learner.checkpoint.max_keep` 只管理 Actor 发布的滚动池；同步训练仍须保留框架要求的至少 4 份滚动状态，以保证 adapter 交接与恢复，不能用它限制定期快照。未配置 `periodic_max_keep` 的其他实验继续保留全部定期快照。支持 reflink 的文件系统使用独立的写时复制文件保存快照，其他文件系统正常复制。实验7的旧进程最初通过同一清理函数的tmux辅助进程应用此策略；此次切换gain后，续训直接使用Learner内置策略，辅助清理进程退出，避免并发清理。
 
-实验 8、9 分别增加 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，将推进强度改为 `gain=20`，保留实验 7 的原生上下文、采样、batch、学习率和评估口径。配置继承展开及与实验 7 的逐字段差异检查通过；Qwen2 微型模型已验证推进幅度 0.2、5、20 下的真实 LoRA 梯度、基础权重冻结及 adapter 重载。GPU 执行路径沿用已通过的双卡原生 4K 实验；新增两份八卡配置尚未在 H800 上运行。
+实验 8、9 为 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，`gain=20`。2026-12-04 按用户要求改为训练保留 4K 总窗口、评估允许完整 8K 回复，启用共享 YaRN；细节见下文长度更新记录。采样、batch、学习率和 Avg@16 评估口径保持不变。实验 7 保留原生 4K 设置，已按用户要求暂停在第 66 步。八卡配置尚未在 H800 上运行。
 
 实验10为 Qwen3-4B-Instruct-2507 No thinking 八卡配置，除模型与实验标识外，与实验2的训练协议一致：gain20、训练回复8K、评估回复32K、200步。CPU继承与差异检查通过，并核对全部10份正式配置gain均为20。部署模型元数据与tokenizer检查通过：Qwen3ForCausalLM、36层、原生262144上下文、No thinking模板；252组目标线性层匹配，rank64 adapter参数132,120,576。复用此前双卡小模型验证的同一Qwen3执行路径，尚未在八卡H800实测。
 
@@ -95,3 +95,33 @@ GPU监控间隔0.5秒，观察到的显存峰值37.43 GiB、最低空闲10.56 Gi
 首次启动在模型加载前因本机GSM8K为最终答案格式而停止。新增显式`record_format: answer_only`后，以已知答案的boxed文本作为测试Teacher特权参考；原始题目、答案和数据文件保持不变。CPU回归同时覆盖标准GSM8K完整解答格式、零答案、默认raw行为及截断计错。正式实验继续使用原训练集的完整`solution`；本节验证的是LoRA训练与交接链路。
 
 Olmo在远端直接下载，三个权重分片与官方Hugging Face固定版本`6e5971d9eba42665f5bd5a0fcf047f299ce1dccc`的SHA256逐一匹配。模型、日志、逐样本回复、LoRA和恢复状态均保留远端，本机只保存精简结论。
+
+## 长度配置更新（2026-12-04）
+
+实验 8、9 的训练仍是 **4096 总上下文**；评估改为 **8192 回复 tokens**。8K 回复还要容纳 prompt，因此使用 YaRN `factor=4`、原始窗口4096、原始 `rope_theta=10000`，并将 Actor 总窗口设为16384。共同配置为 `configs/common/tra_v2_qwen25_math_train4k_eval8k.yaml`，编号和启动命令见[实验表](tra_v2.md)。
+
+通过 `run.policy.hf_overrides.rope_parameters` 把同一配置传给 vLLM Actor 和 Transformers Learner，固定 base/teacher 分布也在该位置编码下计算。此处使用静态 YaRN，训练长度仍保持4K，但位置编码与旧原生4K实验不同；实验8、9使用新的运行名称，实验7的暂停状态和原生配置保留。未配置该字段的模型加载方式保持不变。接口参考[vLLM 上下文扩展文档](https://docs.vllm.ai/en/v0.22.0/features/context_extension/)，实际兼容性以本次 vLLM0.19.1 / Transformers5.9.0 实测为准。
+
+训练的 `controller.data.max_context_length` 继续由 TRA_v2 插件保留教师 prompt 并分配回复；Actor 对训练和评估请求按自己的推理窗口检查，避免把8K评估再次压回4K。评估仍按实际回复预算判断截断，截断计错。
+
+实验11、12显式配置训练回复8192、评估回复32768、Actor总窗口40960，保留[DeepSeek原生131072位置窗口](https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B/raw/main/config.json)。实验13使用相同训练/评估长度和40960推理窗口，保留[OLMo 3原生65536窗口与自带YaRN](https://huggingface.co/allenai/Olmo-3-7B-Instruct/raw/main/config.json)。两者均为完整32K回复另加prompt空间。
+
+OLMo 3 还显式设置 `actor.engine.scheduler_reserve_full_isl: false`。在vLLM0.19.1中，默认的完整输入预留会在尚未处理prompt时检查整段输入的KV需求；滑动窗口此时尚不能回收旧块。双4090以7 GiB KV缓存运行32909-token输入时，引擎初始化和CUDA Graph捕获正常，但请求停在接收阶段，GPU保持空闲。进程栈定位到调度循环，并核对上游`can_fit_full_sequence`与缓存块计算后，改为分块申请KV；相同模型、LoRA、7 GiB缓存和长输入随后在两卡各约6.1秒完成。正式配置也保留此调度设置，启用chunked prefill。
+
+本机CPU回归覆盖训练/评估预算分离、旧实验7的4K预算、真实微型Qwen2的YaRN/LoRA更新与adapter重载、基础权重冻结、调度参数透传及类型检查、有效卡位与非法部分共卡组合、截断计错。实际AMC23的40题及AIME24的30题逐模型检查，共350个模型/题目组合均能保留完整回复预算；其中最长prompt为400 tokens。
+
+**五组真实模型均通过训练与长位置检查。** 短算术题评估使用正式的8K/32K回复上限；另用下面的长prompt加最多32个生成tokens，检查位置编码与KV缓存边界。后者没有强制生成完整8K/32K回复，也不是AMC/AIME准确率评测。
+
+| 编号 | 模型 | 评估回复预算 | 长prompt tokens | 更新LoRA张量 | 训练记录 |
+|---:|---|---:|---:|---:|---|
+| 8 | Qwen2.5-Math-1.5B-Instruct | 8192 | 8325 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/ft7l5m6i/chart) |
+| 9 | Qwen2.5-Math-7B-Instruct | 8192 | 8325 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/js96tomd/chart) |
+| 11 | DeepSeek-R1-Distill-Qwen-1.5B | 32768 | 32878 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/pmyh3bew/chart) |
+| 12 | DeepSeek-R1-Distill-Qwen-7B | 32768 | 32878 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/5t7r001p/chart) |
+| 13 | Olmo-3-7B-Instruct | 32768 | 32909 | 448/448 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/lg9ifjh4/chart) |
+
+实验8、9、11、12各完成两步双Actor/双Learner同步共卡训练，验证时每步2题×2回复、训练回复上限128；7B验证配置在回合之间把冻结base换出到CPU，LoRA与optimizer保留在GPU。实验13为适配两张24 GB卡，先在GPU0上用单Actor/单Learner分时共卡、完整CPU换出完成两步训练，每步2题×1回复、训练回复上限64；再在GPU0、1上分别加载训练后的adapter完成长位置验证。正式八卡配置仍是八Actor/八Learner逐卡共卡。
+
+全部使用rank64/alpha128、CUDA Graph，完成真实rollout、Learner优化、adapter发布和加载；逐层校验了七类线性投影的A/B形状、初始/训练后变化与base模型路径，所有B均非零。SwanLab API核对了两步梯度、推进幅度及评估平均长度，五组最终训练记录均为FINISHED。0.5秒显存采样观察到峰值22.96 GiB；结束后双卡计算进程均退出。尚未在H800八卡上运行，也未验证正式8K训练回复下的峰值显存、通信和吞吐。
+
+OLMo两次测试卡位预检均在模型加载前拦截了部分共卡组合，未产生检查点；补齐了训练和离线评估的卡位检查。随后定位并修正上述完整输入预留问题。新增调度开关后，用最终源码重新完成实验8、13的训练及双卡长位置验证；其他模型的默认参数通路在CPU回归中核对保持一致。旧定期状态和滚动状态中的多余optimizer已清理，adapter和日志保留。实验7仍暂停在66步。

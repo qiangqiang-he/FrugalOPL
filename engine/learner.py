@@ -714,7 +714,7 @@ class Learner:
         seed = int(self.run_cfg.get("seed", 42))
         random.seed(seed)
         torch.manual_seed(seed)
-        from utils.policy_model import policy_model_factory, policy_trust_remote_code
+        from utils.policy_model import policy_model_config_kwargs, policy_model_factory, policy_trust_remote_code
         trust_remote_code = policy_trust_remote_code(self.policy_cfg)
         self.tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=trust_remote_code)
         model_kwargs: dict[str, object] = {
@@ -724,6 +724,7 @@ class Learner:
             # 4-D masks; FlashAttention2 does not provide that contract.
             "attn_implementation": "sdpa",
         }
+        model_kwargs.update(policy_model_config_kwargs(self.policy_cfg))
         self.model = policy_model_factory(self.policy_cfg).from_pretrained(model_path, **model_kwargs)
         self.model.config.use_cache = False
         self._force_mask_compatible_attention(self.model)

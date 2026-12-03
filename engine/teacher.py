@@ -198,7 +198,7 @@ class Teacher:
             raise RuntimeError("transformers is required to initialize the Teacher.") from error
 
         dtype = _torch_dtype(self.teacher_cfg.get("dtype", self.policy_cfg.get("dtype", "bfloat16")))
-        from utils.policy_model import policy_model_factory, policy_trust_remote_code
+        from utils.policy_model import policy_model_config_kwargs, policy_model_factory, policy_trust_remote_code
         model_policy = {**self.policy_cfg, **{key: self.teacher_cfg[key]
                         for key in ("model_loader", "trust_remote_code") if key in self.teacher_cfg}}
         trust_remote_code = policy_trust_remote_code(model_policy)
@@ -209,6 +209,7 @@ class Teacher:
             torch_dtype=dtype,
             trust_remote_code=trust_remote_code,
             attn_implementation="sdpa",
+            **policy_model_config_kwargs(model_policy, model_path=model_path),
         )
         self.model.config.use_cache = False
         self._force_mask_compatible_attention(self.model)

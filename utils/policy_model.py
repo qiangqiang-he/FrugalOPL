@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import copy
+import os
 import torch
 
 
@@ -22,6 +24,26 @@ def policy_model_factory(policy: Mapping[str, object]):
         from transformers import AutoModelForMultimodalLM
         return AutoModelForMultimodalLM
     raise ValueError("run.policy.model_loader must be causal_lm or multimodal_lm.")
+
+
+def policy_hf_overrides(policy: Mapping[str, object]) -> dict:
+    """Return independent, shared Actor/Learner model configuration overrides."""
+    overrides = policy.get("hf_overrides", {})
+    if not isinstance(overrides, Mapping):
+        raise TypeError("run.policy.hf_overrides must be a mapping.")
+    return copy.deepcopy(dict(overrides))
+
+
+def policy_model_config_kwargs(policy: Mapping[str, object], *, model_path: str | None = None) -> dict:
+    """Apply the same post-load HF overrides as vLLM without editing model files."""
+    overrides = policy_hf_overrides(policy)
+    if not overrides:
+        return {}
+    from transformers import AutoConfig
+    path = model_path or os.path.expanduser(str(policy.get("model_name_or_path", "")))
+    config = AutoConfig.from_pretrained(path, trust_remote_code=policy_trust_remote_code(policy))
+    config.update(overrides)
+    return {"config": config}
 
 
 def expanded_gqa_sdpa(module, query, key, value, attention_mask, dropout=0.0,

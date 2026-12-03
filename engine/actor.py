@@ -1091,7 +1091,7 @@ class Actor:
             from vllm import LLM, SamplingParams
 
             self._sampling_params_factory = SamplingParams
-            from utils.policy_model import policy_trust_remote_code
+            from utils.policy_model import policy_hf_overrides, policy_trust_remote_code
             llm_kwargs = {
                 "model": model_path,
                 "seed": int(self.run_cfg.get("seed", 42)),
@@ -1123,9 +1123,14 @@ class Actor:
             # a Controller logical batch may still contain more rollouts and
             # is queued by vLLM in successive graph-backed scheduler turns.
             llm_kwargs.update(self._bounded_vllm_resource_kwargs())
-            if "hf_overrides" in self.engine_cfg:
-                overrides = _mapping(self.engine_cfg["hf_overrides"], "actor.engine.hf_overrides")
-                llm_kwargs["hf_overrides"] = copy.deepcopy(dict(overrides))
+            overrides = policy_hf_overrides(self.policy_cfg)
+            engine_overrides = _mapping(self.engine_cfg.get("hf_overrides", {}), "actor.engine.hf_overrides")
+            for key, value in engine_overrides.items():
+                if key in overrides and overrides[key] != value:
+                    raise ValueError(f"Actor and Learner HF overrides disagree for {key}.")
+                overrides[key] = copy.deepcopy(value)
+            if overrides:
+                llm_kwargs["hf_overrides"] = overrides
             try:
                 self.llm = LLM(**llm_kwargs)
             except Exception as error:
@@ -1204,11 +1209,13 @@ class Actor:
                 raise ValueError(f"actor.engine.{key} must be a positive integer.")
             result[key] = value
 
-        if "enable_chunked_prefill" in self.engine_cfg:
-            value = self.engine_cfg["enable_chunked_prefill"]
+        for key in ("enable_chunked_prefill", "scheduler_reserve_full_isl"):
+            if key not in self.engine_cfg:
+                continue
+            value = self.engine_cfg[key]
             if not isinstance(value, bool):
-                raise ValueError("actor.engine.enable_chunked_prefill must be a boolean.")
-            result["enable_chunked_prefill"] = value
+                raise ValueError(f"actor.engine.{key} must be a boolean.")
+            result[key] = value
 
         raw_compilation = self.engine_cfg.get("compilation_config")
         if raw_compilation is None:
@@ -2200,12 +2207,15 @@ class Actor:
         )
 
     def _cap_sampling_to_native_context(self, prompts, params):
-        limit = self.config.get('controller', {}).get('data', {}).get('max_context_length')
-        if limit is None:
+        training_limit = self.config.get('controller', {}).get('data', {}).get('max_context_length')
+        if training_limit is None:
             return params
         from utils.native_context import response_budget
-        if limit != int(self.engine_cfg['max_model_len']):
-            raise ValueError('Native context cap must match actor.engine.max_model_len.')
+        limit = int(self.engine_cfg['max_model_len'])
+        if type(training_limit) is not int or training_limit <= 1 or training_limit > limit:
+            raise ValueError('Training context cap must fit actor.engine.max_model_len.')
+        # The plugin already reserves the Teacher prompt within training_limit.
+        # Actor also handles evaluation, which may use an extended engine window.
         if self.tokenizer is None:
             raise RuntimeError('Native context budgeting needs the actual Actor tokenizer.')
         for prompt, param in zip(prompts, params, strict=True):
