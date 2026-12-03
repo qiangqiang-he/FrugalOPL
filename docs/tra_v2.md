@@ -1,8 +1,8 @@
 # TRA_v2 实验启动清单
 
-全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6、8–9 使用八卡共卡，实验 7 使用双卡共卡。
+全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6、8–10 使用八卡共卡，实验 7 使用双卡共卡。
 
-初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6 使用 32K 回复预算；实验 7–9 的训练和评估均按原生 **4K 总上下文（prompt + 回复）**运行。SwanLab Project 为 **TRA_v2**，按模型分组。
+初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6、10 使用 32K 回复预算；实验 7–9 的训练和评估均按原生 **4K 总上下文（prompt + 回复）**运行。SwanLab Project 为 **TRA_v2**，按模型分组。
 
 共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`、**`tra_v2_gain: 20`（全部配置统一）**。
 
@@ -17,6 +17,7 @@
 | [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **20** | 总上下文 4K | 总上下文 4K | **[运行中：第51步起20](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
 | [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
 | [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 总上下文 4K | 待运行 |
+| [10](#10-qwen3-4b-instruct-2507--no-thinking) | Qwen3-4B-Instruct-2507 | No thinking | 8 | 20 | 回复 8K | 回复 32K | 待运行 |
 
 命令均在仓库根目录执行。先设置一次仓库外的凭据文件路径：
 
@@ -107,6 +108,15 @@ bash scripts/start_train.sh configs/training/tra_v2/08_qwen25_math_1p5b_native4k
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-7B-Instruct
 bash scripts/start_train.sh configs/training/tra_v2/09_qwen25_math_7b_native4k_gain20_200steps_8GPU.yaml
+```
+
+## 10. Qwen3-4B-Instruct-2507 · No thinking
+
+训练回复预算 **8K**，评估回复预算 **32K**；`tra_v2_gain: 20`。Actor/Learner 共用全部 8 张 GPU，同步交接。[配置文件](../configs/training/tra_v2/10_qwen3_4b_instruct_2507_no_thinking_200steps_8GPU.yaml)
+
+```bash
+export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-4B-Instruct-2507
+bash scripts/start_train.sh configs/training/tra_v2/10_qwen3_4b_instruct_2507_no_thinking_200steps_8GPU.yaml
 ```
 
 [算法与验证记录](tra_v2_method.md)
