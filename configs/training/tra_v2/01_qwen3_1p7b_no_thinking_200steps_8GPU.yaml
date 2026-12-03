@@ -1,0 +1,10 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/qwen3_1p7b.yaml
+run:
+  name: TRA_v2_01_Qwen3-1.7B_no-thinking_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_01_qwen3_1p7b_no_thinking
+learner:
+  distributed:
+    master_port: 30001

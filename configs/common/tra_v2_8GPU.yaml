@@ -1,0 +1,59 @@
+# TRA_v2, eight 80-GB GPUs; synchronous Actor/Learner sharing on every GPU.
+extends: teacher_alignment.yaml
+eval_interval: 10
+save_ckpt_interval: 10
+run:
+  name: TRA_v2_override_model_and_mode
+  storage:
+    output_root: outputs
+  swanlab:
+    enabled: true
+    project: TRA_v2
+controller:
+  max_steps: 200
+  max_inflight_batches: 1
+  train_prompt_batch_size: 32
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  data:
+    max_prompt_length: 8192
+    max_response_length: 8192
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    enforce_eager: false
+    max_model_len: 40960
+    gpu_memory_utilization: 0.75
+    sleep_engine_after_turn: true
+    sleep_level: 1
+  evaluation:
+    before_training: true
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    generation:
+      max_response_length: 32768
+learner:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  max_sequence_length: 16384
+  optimizer:
+    lr: 2.0e-5
+  checkpoint:
+    save_initial: true
+    max_keep: 1
+algorithm:
+  plugin: TRAV2Plugin
+  algo_name: tra_v2
+  kl_top_k: 256
+  loss_aggregation: token
+  enable_thinking: false
+  self_shot_format: conversation
+  teacher_sync_interval: -1
+  kl_temperature: 1.0
+  kl_token_clip: null
+  tra_v2_clip: 4.0
+  tra_v2_gain: 20.0
+  tra_v2_tau: 100.0
+  training_sampling:
+    max_tokens: 8192
+    n: 8

@@ -1,6 +1,8 @@
 # FrugalOPL
 A lightweight framework for efficient on-policy learning in LLMs.
 
+TRA_v2 的六份 Qwen3-1.7B / 4B / 8B 八卡共卡配置（No thinking 与 Thinking）、三个超参、200 步训练和 32K AMC23 / AIME24 评测见 [TRA_v2 训练说明](docs/tra_v2.md)。
+
 TCPO_v1 与 TCA 的 Qwen3-1.7B / 4B 四份服务器配置、16×16 batch、组内加权目标、32K AMC23 / AIME24 Avg@16 评测和启动命令见 [训练说明](docs/tcpo_v1.md)。
 
 Qwen3-4B-Instruct-2507、Olmo 3 7B Instruct、Gemma 4 E4B IT（No thinking）与 Phi 4 Mini Instruct 的 **8 卡 TCA** 配置使用 **32 题 × 8 回复**，100 steps，Top-k 512，训练 8192 / 评测 32768；启动命令及各模型 LoRA 适配见 [8 卡 Instruct TCA](docs/tca_instruct_8gpu.md)。

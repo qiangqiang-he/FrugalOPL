@@ -1926,6 +1926,59 @@ class Learner:
         return {key: torch.tensor([row[key] for row in ordered], dtype=torch.float64)
                 for key in ordered[0]}
 
+    def _plugin_compute_tra_v2(self, batch, *, teacher_prompts, amplitude, clip):
+        """Three aligned forwards: frozen ordinary base, privileged base, Student.
+
+        Checkpoint the output-head work so full-vocabulary frozen logits do
+        not coexist with the Student logits or persist until backward.
+        """
+        from torch.utils.checkpoint import checkpoint
+        from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values
+        if not self.lora_enabled or self.teacher_sync_interval != -1 or not torch.is_grad_enabled():
+            raise ValueError('TRA_v2 requires LoRA gradients and frozen base/Teacher.')
+        module = self._module()
+        if not any(callable(getattr(candidate, 'disable_adapter', None)) for candidate in (
+            module, getattr(module, 'base_model', None))):
+            raise RuntimeError('TRA_v2 needs an actual adapter-disable capability.')
+        head = self._lm_head(module)
+        ordinary = self._prepare_forward_batch(batch, prompts=None, prompt_ids=None)
+        privileged_batch = self._prepare_forward_batch(batch, prompts=teacher_prompts, prompt_ids=None)
+        length = ordinary['response_ids'].shape[1]
+        prior = bool(module.training)
+
+        def hidden(prepared):
+            first = prepared['prompt_ids'].shape[1] - 1
+            return self._forward_hidden(module, input_ids=prepared['input_ids'],
+                attention_mask=prepared['attention_mask'], position_ids=prepared['position_ids'])[:, first:first + length]
+
+        def score(current, reference, privileged):
+            before = bool(module.training)
+            try:
+                module.eval()
+                with self._disable_lora(module), torch.no_grad():
+                    base_logits = head(reference)
+                    teacher_logits = head(privileged)
+                    fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
+                    del base_logits, teacher_logits
+                module.train()
+                values = token_values(head(current), amplitude=amplitude, clip=clip, **fixed)
+                return tuple(values[key] for key in TRA_V2_KEYS)
+            finally:
+                module.train(before)
+
+        try:
+            module.eval()
+            with self._disable_lora(module), torch.no_grad():
+                reference = hidden(ordinary).detach()
+                privileged = hidden(privileged_batch).detach()
+            module.train()
+            current = hidden(ordinary)
+            values = checkpoint(score, current, reference, privileged, use_reentrant=False)
+            return {key: value if key == TRA_V2_KEYS[0] else value.detach()
+                    for key, value in zip(TRA_V2_KEYS, values, strict=True)}
+        finally:
+            module.train(prior)
+
     def _plugin_compute_ratio_kl(
         self, batch: Signals, *, teacher_prompts: Sequence[str], temperature: float,
         plausible_fraction: float, chunk_size: int | None, ratio_power: float = 1.0,

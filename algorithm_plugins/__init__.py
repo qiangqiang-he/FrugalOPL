@@ -29,6 +29,7 @@ from .standard_opsd_plugin import StandardOPSDPlugin
 from .standard_fkl_plugin import StandardFKLPlugin
 from .external_fkl_plugin import ExternalFKLPlugin, ExternalPrivilegedFKLPlugin
 from .tra_plugin import TRAPlugin
+from .tra_v2_plugin import TRAV2Plugin
 from .tra_privilege_plugins import TRASelfShotPlugin, TRARandomShotPlugin, TRATrueAnswerPlugin
 from .tra_mismatched_solution_plugin import TRAMismatchedSolutionPlugin
 from .tra_mismatched_answer_plugin import TRAMismatchedAnswerPlugin
@@ -64,6 +65,7 @@ __all__ = [
     "ExternalFKLPlugin",
     "ExternalPrivilegedFKLPlugin",
     "TRAPlugin",
+    "TRAV2Plugin",
     "TRASelfShotPlugin",
     "TRARandomShotPlugin",
     "TRAMismatchedSolutionPlugin",

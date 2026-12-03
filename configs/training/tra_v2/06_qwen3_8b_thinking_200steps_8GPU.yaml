@@ -1,0 +1,19 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/qwen3_8b.yaml
+run:
+  name: TRA_v2_06_Qwen3-8B_thinking_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_06_qwen3_8b_thinking
+learner:
+  max_sequence_length: 24576
+  distributed:
+    master_port: 30006
+controller:
+  data:
+    max_response_length: 16384
+algorithm:
+  enable_thinking: true
+  tra_v2_gain: 5.0
+  training_sampling:
+    max_tokens: 16384

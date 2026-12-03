@@ -138,6 +138,10 @@ class _PluginRuntime(Protocol):
         chunk_size: int | None = None,
     ) -> Signals: ...
 
+    def _plugin_compute_tra_v2(
+        self, batch: Signals, *, teacher_prompts: Sequence[str], amplitude: float, clip: float,
+    ) -> Signals: ...
+
     def _plugin_compute_ratio_kl(
         self, batch: Signals, *, teacher_prompts: Sequence[str], temperature: float,
         plausible_fraction: float, chunk_size: int | None, ratio_power: float = 1.0,
@@ -441,6 +445,19 @@ class AlgorithmPlugin:
             raise RuntimeError('compute_external_forward_kl() is only available inside a Learner objective.')
         return scope.runtime._plugin_compute_external_forward_kl(
             dict(batch), teacher_messages=teacher_messages, temperature=temperature)
+
+    def compute_tra_v2(self, batch: Signals, *, teacher_prompts: Sequence[str],
+                       amplitude: float, clip: float) -> Signals:
+        """Fit the detached frozen-base TRA_v2 target in a Learner objective."""
+        from utils.tra_v2 import positive_number
+        scope = _ACTIVE_PLUGIN_SCOPE.get()
+        if scope is None or scope.worker != 'learner' or scope.phase != 'objective':
+            raise RuntimeError('compute_tra_v2() requires a Learner objective scope.')
+        prompts, _, _, _ = _validate_forward_kl_request(batch, teacher_prompts, 1., None, None)
+        if isinstance(amplitude, bool) or not isinstance(amplitude, (int, float)) or not math.isfinite(amplitude) or amplitude < 0:
+            raise ValueError('TRA_v2 amplitude must be finite and nonnegative.')
+        return scope.runtime._plugin_compute_tra_v2(dict(batch), teacher_prompts=prompts,
+            amplitude=float(amplitude), clip=positive_number(clip, 'tra_v2_clip'))
 
     def compute_ratio_kl(
         self, batch: Signals, *, teacher_prompts: Sequence[str],
