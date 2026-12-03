@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 from urllib.parse import quote
-from utils.eval import write_json
+from utils.eval import write_json, reject_truncated_answers
 
 
 def digest(value):
@@ -38,9 +38,10 @@ class EvaluationBatchCache:
                 or [q['record_index'] for q in questions]!=list(range(start,start+count))
                 or any(len(q['rollouts'])!=k for q in questions)):
             raise RuntimeError('Evaluation batch journal failed identity or integrity validation')
-        return questions
+        return reject_truncated_answers(questions)
 
     def save(self,index,start,questions):
+        questions = reject_truncated_answers(questions)
         write_json(self.directory/f'batch_{index:06d}.json',{'signature':self.signature,
             'start':start,'questions_sha256':digest(questions),'questions':questions})
 
@@ -48,7 +49,7 @@ class EvaluationBatchCache:
         replies=[r for q in questions for r in q['rollouts']]
         count=len(replies)
         cut=sum(bool(r['response_truncated']) for r in replies)
-        correct=sum(bool(r['correct']) for r in replies)
+        correct=sum(bool(r['correct']) and not bool(r.get('response_truncated', False)) for r in replies)
         result={'complete':count==expected,'received_response_count':count,'expected_response_count':expected,
                 'known_correct_response_count':correct,'known_truncated_response_count':cut,
                 'partial_correct_rate':correct/count if count else None,

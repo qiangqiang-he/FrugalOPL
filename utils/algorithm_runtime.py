@@ -83,6 +83,7 @@ class AlgorithmRuntimeConfig:
     train_prompt_batch_size: int | None = None
     save_question_accuracy: bool = False
     training_dataset: Mapping[str, object] | None = None
+    max_context_length: int | None = None
 
 
 def resolve_algorithm_runtime_config(config: Mapping[str, object]) -> AlgorithmRuntimeConfig:
@@ -174,6 +175,12 @@ def resolve_algorithm_runtime_config(config: Mapping[str, object]) -> AlgorithmR
         else:
             max_prompt_length = configured_max_prompt_length
 
+    max_context_length = None
+    if isinstance(controller, Mapping):
+        max_context_length = controller.get('data', {}).get('max_context_length')
+        if max_context_length is not None and (type(max_context_length) is not int or max_context_length <= 1):
+            raise ValueError('controller.data.max_context_length must be an integer greater than one.')
+
     # The algorithm snapshot lets a plugin read its own fields without seeing
     # framework siblings such as ``run``.  Sampling receives its own copy so a
     # local Actor request can never mutate this scoped snapshot either.
@@ -183,6 +190,7 @@ def resolve_algorithm_runtime_config(config: Mapping[str, object]) -> AlgorithmR
         enable_thinking=enable_thinking,
         algorithm=copy.deepcopy(dict(algorithm)),
         max_prompt_length=max_prompt_length,
+        max_context_length=max_context_length,
         seed=int(run.get("seed", 0)) if isinstance(run, Mapping) else 0,
         train_prompt_batch_size=controller.get("train_prompt_batch_size") if controller is not None else None,
         save_question_accuracy=config.get("save_question_accuracy", False),

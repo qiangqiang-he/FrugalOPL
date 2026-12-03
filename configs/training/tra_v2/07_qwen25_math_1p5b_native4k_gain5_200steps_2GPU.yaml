@@ -1,0 +1,37 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/qwen25_math_1p5b_instruct.yaml
+run:
+  name: TRA_v2_07_Qwen2.5-Math-1.5B-Instruct_native4k_gain5_200steps_2gpus_20261203
+  storage:
+    output_root: tests/outputs
+  redis:
+    url: redis://127.0.0.1:16425/0
+    key_prefix: tra_v2_qwen25_math_1p5b_native4k_gain5_20261203
+controller:
+  max_steps: 200
+  train_prompt_batch_size: 32
+  data:
+    # Total positions, including the ordinary/privileged prompt and reply.
+    max_context_length: 4096
+    max_prompt_length: 4095
+    max_response_length: 4096
+actor:
+  gpu_ids: [0, 1]
+  engine:
+    max_model_len: 4096
+    gpu_memory_utilization: 0.60
+  evaluation:
+    generation:
+      # Per-question cap is 4096 minus the actual evaluation prompt length.
+      max_response_length: 4096
+learner:
+  gpu_ids: [0, 1]
+  max_sequence_length: 4096
+  distributed:
+    master_port: 31007
+algorithm:
+  tra_v2_gain: 5.0
+  training_sampling:
+    # Training also reserves room for the privileged Teacher prompt.
+    max_tokens: 4096

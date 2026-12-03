@@ -119,6 +119,9 @@ class PGOPSDPlugin(PGOPDPlugin):
         return prompt
 
     def _render_privileged_prompt(self, record: Mapping[str, object]) -> str:
+        return self._render_privileged_prompt_with_limit(record, self._max_prompt_length)
+
+    def _render_privileged_prompt_with_limit(self, record: Mapping[str, object], limit: int | None) -> str:
         """Render the Teacher prompt, shortening only ``solution`` if needed.
 
         The final rendered chat string is token-counted on every candidate.
@@ -127,7 +130,6 @@ class PGOPSDPlugin(PGOPDPlugin):
         """
 
         prompt = self._render_teacher_record(record)
-        limit = self._max_prompt_length
         if limit is None or self._prompt_token_count(prompt) <= limit:
             return prompt
 

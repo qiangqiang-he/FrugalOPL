@@ -2104,6 +2104,7 @@ class Actor:
             params = self._sampling_params_for_request(
                 request.sampling, request.require_return, len(request.prompts)
             )
+            params = self._cap_sampling_to_native_context(request.prompts, params)
             if request.require_return.get("generation_entropy", False):
                 from engine.generation_entropy import ENTROPY_GROUP
 
@@ -2197,6 +2198,23 @@ class Actor:
             f"rollouts={total_rollouts}, lora_step={self.current_lora_step}, time={elapsed:.2f}s",
             flush=True,
         )
+
+    def _cap_sampling_to_native_context(self, prompts, params):
+        limit = self.config.get('controller', {}).get('data', {}).get('max_context_length')
+        if limit is None:
+            return params
+        from utils.native_context import response_budget
+        if limit != int(self.engine_cfg['max_model_len']):
+            raise ValueError('Native context cap must match actor.engine.max_model_len.')
+        if self.tokenizer is None:
+            raise RuntimeError('Native context budgeting needs the actual Actor tokenizer.')
+        for prompt, param in zip(prompts, params, strict=True):
+            tokens = self.tokenizer.encode(prompt, add_special_tokens=False)
+            budget = response_budget(limit, (len(tokens),), int(param.max_tokens))
+            if int(getattr(param, 'min_tokens', 0) or 0) > budget:
+                raise ValueError('min_tokens exceeds the remaining native context.')
+            param.max_tokens = budget
+        return params
 
     def _sampling_params_for_request(
         self,

@@ -1,5 +1,19 @@
 # TRA_v2 算法与验证记录
 
+## Qwen2.5-Math 原生 4K 预算
+
+实验 7 使用 Qwen2.5-Math-1.5B-Instruct，原生位置上限为 4096。按用户确认的口径，**4096 是 prompt 与回复的总和**，训练和评估均不扩展 RoPE，也不沿用 Qwen3 的 32K 评估回复预算。
+
+通过 `controller.data.max_context_length: 4096` 启用原生预算。训练保留教师 conversation self-shot 的完整题目与角色边界；设这些不可裁剪部分长度为 I，将剩余的 `4096-I` 平分给参考解答和生成回复，只缩短参考解答。实际解答较短时，将空余位置还给回复。每题训练回复上限为 `4096-max(学生prompt长度,教师prompt长度)`；评估回复上限为 `4096-实际评估prompt长度`。截断按各条回复实际预算标记并计错。
+
+本次数据检查覆盖全部 29,434 条训练记录：学生 prompt 最长 1787 tokens，教师不可裁剪部分最长 3556 tokens，全部可以在上述预算内运行，无需删除或截断题目。预算策略随算法状态保存，续训会核对总上下文与 prompt 上限。该可选项未设置时，实验 1–6 的行为不变。
+
+实验 7 保持全局 32 题 × 8 回复、LoRA64/128、学习率 2e-5、C=4、tau=100、每10步 AMC23/AIME24 Avg@16；gain=5，Actor/Learner 同用 GPU 0、1，CUDA Graph 开启。
+
+Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 实测已正常完成 1 步优化、更新后 adapter 加载和 AMC23/AIME24 小样本评估，392 个 LoRA 张量有效、196 个 B 矩阵非零，完整 optimizer/RNG/算法状态及 CUDA Graph 经审计通过：[验证记录](https://swanlab.cn/@qhe/TRA_v2/runs/cprevkpa/chart)。
+
+200 步正式实验记录在 [TRA_v2 / Qwen2.5-Math-1.5B-Instruct](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。评估现已明确执行“截断即错误”，包括文本已出现正确答案的情况；旧评估缓存重载时也会纠正评分，保留原回复和完整性校验。启动阶段复核了完整基线的 640 条 AMC23 与 480 条 AIME24 回复：7 条及 11 条截断均原本计错，基线指标未因此改变。
+
 算法名称为 `tra_v2`，插件为 `TRAV2Plugin`。训练与评估统一记录到 SwanLab `qhe/TRA_v2`；`run.group` 按模型区分，实验名称同时包含编号与 Thinking 模式。GitHub 分支为 `TCPO_v1`。
 
 ## 目标与三个超参

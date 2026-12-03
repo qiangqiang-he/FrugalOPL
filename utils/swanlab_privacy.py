@@ -16,7 +16,7 @@ _FIELDS = {
     (): 'eval_interval save_ckpt_interval',
     ('run',): 'seed',
     ('controller',): 'max_steps train_prompt_batch_size max_inflight_batches overlap_actor_learner prefetch_train_during_evaluation prefetch_work_stealing',
-    ('controller', 'data'): 'max_prompt_length max_response_length',
+    ('controller', 'data'): 'max_prompt_length max_response_length max_context_length',
     ('run', 'policy'): 'dtype',
     ('run', 'policy', 'lora'): 'enabled rank alpha dropout',
     ('actor', 'engine'): 'tensor_parallel_size enforce_eager max_model_len gpu_memory_utilization max_num_seqs max_num_batched_tokens enable_chunked_prefill kv_cache_memory_bytes',

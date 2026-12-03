@@ -1,7 +1,7 @@
 # FrugalOPL
 A lightweight framework for efficient on-policy learning in LLMs.
 
-TRA_v2 的六组八卡实验编号、参数与各组启动命令见 [TRA_v2 实验启动清单](docs/tra_v2.md)。
+TRA_v2 的六组八卡实验，以及 Qwen2.5-Math-1.5B-Instruct 双卡原生 4K 实验，编号、参数与各组启动命令见 [TRA_v2 实验启动清单](docs/tra_v2.md)。
 
 TCPO_v1 与 TCA 的 Qwen3-1.7B / 4B 四份服务器配置、16×16 batch、组内加权目标、32K AMC23 / AIME24 Avg@16 评测和启动命令见 [训练说明](docs/tcpo_v1.md)。
 

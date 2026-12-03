@@ -1,8 +1,8 @@
 # TRA_v2 实验启动清单
 
-以下 6 组实验均使用 **8 卡共卡、200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。
+全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6 使用八卡共卡，实验 7 使用双卡共卡。
 
-初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16、32K 回复预算**。SwanLab Project 为 **TRA_v2**，按模型分组。
+初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6 使用 32K 回复预算；实验 7 按原生 4K 总上下文运行。SwanLab Project 为 **TRA_v2**，按模型分组。
 
 共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`。推进强度 `tra_v2_gain` 在各实验下列出。
 
@@ -66,6 +66,15 @@ bash scripts/start_train.sh configs/training/tra_v2/05_qwen3_4b_thinking_200step
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-8B
 bash scripts/start_train.sh configs/training/tra_v2/06_qwen3_8b_thinking_200steps_8GPU.yaml
+```
+
+## 7. Qwen2.5-Math-1.5B-Instruct · 双卡 · 原生 4K
+
+`tra_v2_gain: 5`。训练和评估的 **prompt + 回复总长度不超过 4096**，按每题实际 prompt 计算回复上限；训练还会为教师示例预留空间，不做上下文扩展。[配置文件](../configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain5_200steps_2GPU.yaml)
+
+```bash
+export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-1.5B-Instruct
+bash scripts/start_train.sh configs/training/tra_v2/07_qwen25_math_1p5b_native4k_gain5_200steps_2GPU.yaml
 ```
 
 [算法与验证记录](tra_v2_method.md)

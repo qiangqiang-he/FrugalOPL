@@ -5,6 +5,7 @@ from collections.abc import Mapping
 
 from utils.tensor_signals import masked_token_mean
 from utils.tra_v2 import positive_number, ray_amplitude
+from utils.native_context import response_budget, teacher_prompt_budget
 
 from .algorithm_base import ObjectiveResult
 from .plugin_registry import register_plugin_class
@@ -29,6 +30,25 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
         self.gain = positive_number(cfg.get('tra_v2_gain', 20.), 'tra_v2_gain')
         self.tau = positive_number(cfg.get('tra_v2_tau', 100.), 'tra_v2_tau')
         self.completed = 0
+        self._max_context_length = runtime.max_context_length
+
+    def _render_privileged_prompt(self, record):
+        if self._max_context_length is None:
+            return super()._render_privileged_prompt(record)
+        empty = {**record, 'solution': ''}
+        immutable = self._prompt_token_count(self._render_teacher_record(empty))
+        limit = teacher_prompt_budget(self._max_context_length, immutable, self._max_prompt_length)
+        return self._render_privileged_prompt_with_limit(record, limit)
+
+    def collect_actor_signals(self, signals):
+        request = super().collect_actor_signals(signals)
+        if self._max_context_length is not None:
+            teachers = [self._render_privileged_prompt(r) for r in self._training_records(signals)]
+            request['sampling'] = [
+                {**self._sampling, 'max_tokens': response_budget(self._max_context_length,
+                    (self._prompt_token_count(student), self._prompt_token_count(teacher)), self._sampling['max_tokens'])}
+                for student, teacher in zip(request['prompts'], teachers, strict=True)]
+        return request
 
     @property
     def amplitude(self):
@@ -52,10 +72,14 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
                 'tra_v2_clip': self.clip, 'tra_v2_gain': self.gain, 'tra_v2_tau': self.tau}
 
     def training_state_dict(self):
-        return {**super().training_state_dict(), 'algorithm': 'tra_v2', 'version': 1,
+        state = {**super().training_state_dict(), 'algorithm': 'tra_v2', 'version': 1,
                 'distribution_support': 'frozen_base_teacher_topk_union_plus_OTHER',
                 'reference': 'frozen_original_base', 'enable_thinking': self._enable_thinking,
                 'clip': self.clip, 'gain': self.gain, 'tau': self.tau, 'completed': self.completed}
+        if self._max_context_length is not None:
+            state.update(max_context_length=self._max_context_length,
+                         max_prompt_length=self._max_prompt_length, context_budget_policy='half_remaining_after_teacher_question')
+        return state
 
     def load_training_state_dict(self, state, *, step):
         if type(step) is not int or step < 0 or not isinstance(state, Mapping):

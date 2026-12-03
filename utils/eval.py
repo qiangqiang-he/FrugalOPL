@@ -380,7 +380,7 @@ def build_question_results(
                 f"the batch of {len(normalized_records)} records."
             )
         record = normalized_records[prompt_index]
-        score = float(verify_response_answer(response, str(record["answer"])))
+        score = 0.0 if was_truncated else float(verify_response_answer(response, str(record["answer"])))
         boxed_answer, format_valid = extract_final_answer(response)
         rollout: dict[str, object] = {
             "rollout_index": len(grouped[prompt_index]),
@@ -412,6 +412,19 @@ def build_question_results(
                 "rollouts": rollouts,
             }
         )
+    return question_results
+
+
+def reject_truncated_answers(question_results):
+    """Normalize cached evaluation bookkeeping without altering reply text."""
+    for question in question_results:
+        rollouts = question['rollouts']
+        for rollout in rollouts:
+            if rollout.get('response_truncated', False):
+                rollout['score'] = 0.0
+                rollout['correct'] = False
+        question['correct_count'] = sum(bool(r.get('correct', False)) for r in rollouts)
+        question['incorrect_count'] = len(rollouts) - question['correct_count']
     return question_results
 
 
@@ -456,6 +469,8 @@ def compute_metrics(
             score = float(rollout.get("score", float(bool(rollout.get("correct", False)))))
             if not math.isfinite(score):
                 raise ValueError("Rollout scores must be finite.")
+            if rollout.get('response_truncated', False):
+                score = 0.0
             scores.append(score)
             total_truncated += bool(rollout.get("response_truncated", False))
             try:
