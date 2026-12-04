@@ -1,10 +1,10 @@
 extends:
-  - ../../common/tra_v2_qwen3_thinking_train12k_eval64k_yarn.yaml
+  - ../../common/tra_v2_8GPU.yaml
   - ../../models/qwen3_1p7b.yaml
 run:
-  name: TRA_v2_04_Qwen3-1.7B_thinking_train12k_eval64k_yarn_200steps_8gpus
+  name: TRA_v2_04_Qwen3-1.7B_thinking_native_gain5_200steps_8gpus
   redis:
-    key_prefix: tra_v2_04_qwen3_1p7b_thinking_train12k_eval64k_yarn
+    key_prefix: tra_v2_04_qwen3_1p7b_thinking_native_gain5
 learner:
   distributed:
     master_port: 30004

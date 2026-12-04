@@ -1,0 +1,10 @@
+extends:
+  - ../../common/tra_v2_qwen25_math_native4k.yaml
+  - ../../models/qwen25_math_7b_instruct.yaml
+run:
+  name: TRA_v2_09_Qwen2.5-Math-7B-Instruct_native4k_gain5_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_09_qwen25_math_7b_native4k_gain5
+learner:
+  distributed:
+    master_port: 30009

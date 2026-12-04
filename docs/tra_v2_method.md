@@ -20,9 +20,9 @@ Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 
 
 `learner.checkpoint.max_keep` 只管理 Actor 发布的滚动池；同步训练仍须保留框架要求的至少 4 份滚动状态，以保证 adapter 交接与恢复，不能用它限制定期快照。未配置 `periodic_max_keep` 的其他实验继续保留全部定期快照。支持 reflink 的文件系统使用独立的写时复制文件保存快照，其他文件系统正常复制。实验7的旧进程最初通过同一清理函数的tmux辅助进程应用此策略；此次切换gain后，续训直接使用Learner内置策略，辅助清理进程退出，避免并发清理。
 
-实验 8、9 为 Qwen2.5-Math-1.5B/7B-Instruct 的八卡版本，`gain=20`。最新设置为 **8K训练回复 / 32K评估回复、共享YaRN**；实验4–6的Thinking版本为 **12K训练回复 / 64K评估回复、共享YaRN**，细节见文末最新记录。采样、batch、学习率和 Avg@16 评估口径保持不变。实验 7 保留原生 4K 设置，已按用户要求暂停在第 66 步。八卡配置尚未在 H800 上运行。
+配置8、9为Qwen2.5-Math-1.5B/7B-Instruct八卡版本，当前恢复为 **原生4K总上下文、gain5、普通RoPE**；配置4–6的Qwen3 Thinking当前为 **8K训练回复 / 32K评估回复、gain5、普通RoPE**，细节见文末当前记录。采样、batch、学习率和Avg@16评估口径保持原协议。旧双卡配置7已按用户要求暂停在66步。八卡配置尚未在H800运行。
 
-实验10为 Qwen3-4B-Instruct-2507 No thinking 八卡配置，除模型与实验标识外，与实验2的训练协议一致：gain20、训练回复8K、评估回复32K、200步。CPU继承与差异检查通过，并核对全部10份正式配置gain均为20。部署模型元数据与tokenizer检查通过：Qwen3ForCausalLM、36层、原生262144上下文、No thinking模板；252组目标线性层匹配，rank64 adapter参数132,120,576。复用此前双卡小模型验证的同一Qwen3执行路径，尚未在八卡H800实测。
+配置10为Qwen3-4B-Instruct-2507 No thinking八卡配置，与Qwen3基础No thinking采用同一训练协议：当前gain5、训练回复8K、评估回复32K、200步。最初准备时各配置曾统一使用gain20，该历史检查不代表当前gain。部署模型元数据与tokenizer检查通过：Qwen3ForCausalLM、36层、原生262144上下文、No thinking模板；252组目标线性层匹配，rank64 adapter参数132,120,576。复用此前双卡小模型验证的同一Qwen3执行路径，尚未在八卡H800实测。
 
 正式实验第 40 步另做了 LoRA 生效审计：两种 Qwen2.5-Math 模型实际权重均匹配 `q_proj/k_proj/v_proj/o_proj/gate_proj/up_proj/down_proj`，28 层共 196 组目标模块；rank64 的 adapter 参数量分别为 73,859,072 与 161,480,704。1.5B 的 392 个 A/B 张量相对初始状态全部变化，196 个 B 矩阵均非零。用该 adapter 在远端 CPU 上对同一输入切换开/关，末位置 logits 平均绝对差 0.127934、最大差 1.639050、KL(adapter‖base)=0.004360；再次关闭 adapter 后精确恢复 base 输出。此为单输入功能检查，不是评测指标。两张 GPU 的训练/评估策略版本均核对通过，Actor 已加载至 step48，日志未出现退回 base 的记录。
 
@@ -45,10 +45,10 @@ $$
 | YAML 参数 | 含义 | 默认值 |
 |---|---|---:|
 | `algorithm.tra_v2_clip` | 直接裁剪 log 概率差的绝对值 $C$，不是 $\log C$ | 4 |
-| `algorithm.tra_v2_gain` | 对数推进强度 $A$ | 20 |
+| `algorithm.tra_v2_gain` | 对数推进强度 $A$ | 5（DeepSeek两组为3） |
 | `algorithm.tra_v2_tau` | 时间尺度 $\tau$ | 100 |
 
-**所有当前配置（包括 Thinking）统一使用 $A=20$。** $t$ 是已执行的逻辑优化步：第 1 步使用 $A\ln(1+1/\tau)$，第 200 步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和 Thinking 模式；评估不会推进时钟。实验7此次切换是用户明确要求的超参修改，通过留档的一次性恢复状态迁移执行；常规恢复仍拒绝超参不匹配。
+**当前12组八卡配置默认 $A=5$，DeepSeek两组为3。下文早期gain20结果属于历史验证。** $t$ 是已执行的逻辑优化步：第1步使用 $A\ln(1+1/\tau)$，第200步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和Thinking模式；评估不会推进时钟。旧实验7的gain修改通过留档的一次性恢复状态迁移执行；常规恢复仍拒绝超参不匹配。
 
 三个参数均为正有限数。可在任一编号配置的 `algorithm` 下分别覆盖 `tra_v2_clip`、`tra_v2_gain`、`tra_v2_tau`；共同默认值位于 `configs/common/tra_v2_8GPU.yaml`。
 
@@ -128,7 +128,7 @@ OLMo 3 还显式设置 `actor.engine.scheduler_reserve_full_isl: false`。在vLL
 
 OLMo两次测试卡位预检均在模型加载前拦截了部分共卡组合，未产生检查点；补齐了训练和离线评估的卡位检查。随后定位并修正上述完整输入预留问题。新增调度开关后，用最终源码重新完成实验8、13的训练及双卡长位置验证；其他模型的默认参数通路在CPU回归中核对保持一致。旧定期状态和滚动状态中的多余optimizer已清理，adapter和日志保留。实验7仍暂停在66步。
 
-## 最新长度配置：Math 8K/32K、Qwen3 Thinking 12K/64K（2026-12-04）
+## 第二次长度配置：Math 8K/32K、Qwen3 Thinking 12K/64K（2026-12-04，已由文末无YaRN配置替代）
 
 本节替代上文实验4–6、8–9的旧长度设置；DeepSeek、OLMo和No thinking Qwen3的配置不变。以下训练和评估长度均指**回复token上限**，另为普通/教师prompt预留8192 tokens。
 
@@ -164,3 +164,43 @@ Qwen3-8B的完整72K窗口，单条BF16 KV约10.125 GiB，加权重约15.26 GiB�
 本次环境为PyTorch2.10.0+cu129、Transformers5.9.0、vLLM0.19.1、DeepSpeed0.19.7，全程CUDA Graph。八卡H800尚未实测，双卡也没有验证完整8K/12K训练回复的峰值显存；目标规模下的显存、通信和吞吐仍需在H800确认。失败尝试的多余optimizer已清理，验证成功后各组仅保留最新完整恢复状态，adapter、日志和逐样本结果保留远端；`tests/`验证文件不提交GitHub。
 
 0.5秒显存采样观察到峰值23.59 GiB，全部检查完成后双卡各占1 MiB、无GPU计算进程。五份正式配置及两份共同配置的SHA256与双卡测试版本逐一匹配。实验7仍为66步、退出码130，最新完整恢复状态和LoRA保留，未恢复训练。
+
+## 当前配置：全部停用YaRN，默认gain5，DeepSeek gain3（2026-12-04）
+
+本节替代前两次YaRN长度配置；前文训练结果及运行编号作为历史记录保留。Math两组按用户新要求排至最后：7B为第11优先级、1.5B为第12优先级；逐组顺序、配置和命令见[启动清单](tra_v2.md)。
+
+| 模型组 | gain | 训练预算 | 评估预算 | 位置编码 |
+|---|---:|---|---|---|
+| Qwen3系列，含Thinking及2507 | 5 | 回复8192 | 回复32768 | 模型原始普通RoPE |
+| DeepSeek-R1-Distill-Qwen两组 | 3 | 回复8192 | 回复32768 | 模型原始普通RoPE |
+| Qwen2.5-Math两组 | 5 | prompt+回复合计4096 | prompt+回复合计4096 | 模型原始普通RoPE |
+| Olmo-3-7B-Instruct | 5 | 回复8192 | 回复32768 | 共享覆盖为default，theta500000 |
+
+八卡共同配置的gain由20改为5，DeepSeek两组显式覆盖为3；其余算法公式、C=4、tau=100、LoRA64/128、学习率2e-5、32题×8回复、200步和每10步AMC23/AIME24 Avg@16保持原协议。新运行名称区分gain和位置编码设置。仅修改gain的模型不额外启动GPU训练。
+
+移除了Math与Qwen3 Thinking的两份YaRN共同profile及扩展位置上限，Thinking直接继承普通8K/32K共同配置，Math继承原生4K共同配置。Math每题回复预算为4096减去实际prompt，训练同时为教师prompt留位；仍按既有预算策略缩短教师参考解答并保留题目与角色边界。旧双卡原生实验仍暂停在66步，其显式gain20与恢复状态保留。
+
+OLMo模型文件本来携带YaRN factor8、原始窗口8192。为满足“全部去掉YaRN”，只在TRA_v2的共享policy中显式设置 `rope_parameters: {rope_type: default, rope_theta: 500000.0}`，使Actor与Learner同时关闭该缩放和attention factor；模型文件本身不改写。各模型保留原文件的 `max_position_embeddings`，未新增或增大位置窗口；Math推理窗口4096，其余推理窗口40960，包含32K回复及8K prompt。
+
+本机WSL检查覆盖12份完整继承配置、长度预算、Math逐题教师/学生回复余量，以及真实微型Qwen2/Qwen3/OLMo3在普通RoPE下的LoRA优化、基础参数冻结与adapter重载。OLMo微型模型先保存带YaRN的配置，再通过正式的共享加载入口关闭缩放，验证重载后同样使用default RoPE。
+
+远端对12份配置逐一加载真实模型元数据与tokenizer，检查AMC23/AIME24全部题目预算；Qwen3、Math与OLMo六组额外比较HF/vLLM的实际rotary实现。Math检查至位置4095，其他重点模型至40959，采样cos/sin差均为0，全部有效 `rope_type` 均为default。以下GPU检查重点覆盖去除YaRN后的长度边界、LoRA更新与共卡交接。
+
+六组均完成两步真实训练、初始及step2短题评估、adapter发布与Actor重载，以及训练后adapter的双卡位置边界生成。全程rank64/alpha128、基础参数冻结、CUDA Graph；全部A/B张量相对初始化变化，所有B均非零，完整optimizer/RNG恢复状态校验通过。SwanLab六组均为FINISHED，梯度、推进幅度及评估平均长度逐点经API核对。
+
+| 优先级 | 模型 | 长输入tokens | 生成tokens | 已更新LoRA张量 | 实测记录 |
+|---:|---|---:|---:|---:|---|
+| 1 | Qwen3-1.7B Thinking | 32880 | 32 / 32 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/fbwvuiym/chart) |
+| 2 | Qwen3-4B Thinking | 32880 | 32 / 32 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/j32dyhe9/chart) |
+| 3 | Qwen3-8B Thinking | 32880 | 32 / 32 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/uq42ls9s/chart) |
+| 4 | Olmo-3-7B-Instruct | 32908 | 32 / 32 | 448/448 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/bd0j1xl3/chart) |
+| 11 | Qwen2.5-Math-7B-Instruct | 3968 | 128 / 128 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/tl71hp4e/chart) |
+| 12 | Qwen2.5-Math-1.5B-Instruct | 3968 | 128 / 128 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/6xvv2fu4/chart) |
+
+Math边界为3968-token输入加128-token回复，总计4096；四条回复均截断并计错。其他模型用超过32K的输入再生成最多32 tokens，截断同样计错。该探针验证位置、KV缓存和LoRA加载路径，没有强制生成完整32K回复，也不是AMC/AIME准确率测评。
+
+双卡每步2题×2回复、训练回复上限128；Math、Qwen3 1.7B/4B使用两Actor/两Learner逐卡共卡。Qwen3-8B在4096推理窗口、512评估回复预算下完成两步训练，再在两张卡上各以40960推理窗口加载该adapter完成32K以上输入测试。OLMo为适配24GB显存，在GPU0上单Actor/单Learner分时共卡并完整CPU换出，每步2题×1回复、回复上限64；随后在两张卡上分别加载训练后的adapter完成长位置测试。正式八卡仍为八Actor/八Learner逐卡共卡，训练回复上限按实验表执行。
+
+本次环境为PyTorch2.10.0+cu129、Transformers5.9.0、vLLM0.19.1、DeepSpeed0.19.7。0.5秒采样观察到峰值22.95 GiB；结束后双卡各1 MiB、无GPU计算进程。测试仅保留各组最新完整恢复状态，adapter与日志保留远端；原生双卡旧实验仍暂停在66步。原模型配置文件SHA256保持不变，12份正式配置及两份共同配置与双卡测试版本逐一匹配。原始轨迹、模型和检查点不回传本机，测试文件不提交GitHub。
+
+八卡H800尚未运行，完整8K训练回复下的峰值显存、通信和吞吐需在目标环境确认。仅修改gain的DeepSeek及Qwen3 No thinking配置没有重复GPU训练；本次验证重点是停用YaRN后的预算、位置编码和执行链路。

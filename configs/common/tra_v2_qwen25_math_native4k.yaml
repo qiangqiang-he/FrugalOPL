@@ -17,6 +17,5 @@ learner:
   checkpoint:
     periodic_max_keep: 1
 algorithm:
-  tra_v2_gain: 20.0
   training_sampling:
     max_tokens: 4096

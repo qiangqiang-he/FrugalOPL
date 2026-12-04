@@ -52,7 +52,7 @@ algorithm:
   kl_temperature: 1.0
   kl_token_clip: null
   tra_v2_clip: 4.0
-  tra_v2_gain: 20.0
+  tra_v2_gain: 5.0
   tra_v2_tau: 100.0
   training_sampling:
     max_tokens: 8192

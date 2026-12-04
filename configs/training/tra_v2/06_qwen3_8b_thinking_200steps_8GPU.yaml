@@ -1,10 +1,10 @@
 extends:
-  - ../../common/tra_v2_qwen3_thinking_train12k_eval64k_yarn.yaml
+  - ../../common/tra_v2_8GPU.yaml
   - ../../models/qwen3_8b.yaml
 run:
-  name: TRA_v2_06_Qwen3-8B_thinking_train12k_eval64k_yarn_200steps_8gpus
+  name: TRA_v2_06_Qwen3-8B_thinking_native_gain5_200steps_8gpus
   redis:
-    key_prefix: tra_v2_06_qwen3_8b_thinking_train12k_eval64k_yarn
+    key_prefix: tra_v2_06_qwen3_8b_thinking_native_gain5
 actor:
   engine:
     gpu_memory_utilization: 0.70

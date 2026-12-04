@@ -2,9 +2,9 @@ extends:
   - ../../common/tra_v2_8GPU.yaml
   - ../../models/deepseek_1p5b.yaml
 run:
-  name: TRA_v2_11_DeepSeek-R1-Distill-Qwen-1.5B_native_200steps_8gpus
+  name: TRA_v2_11_DeepSeek-R1-Distill-Qwen-1.5B_native_gain3_200steps_8gpus
   redis:
-    key_prefix: tra_v2_11_deepseek_r1_distill_qwen_1p5b
+    key_prefix: tra_v2_11_deepseek_r1_distill_qwen_1p5b_native_gain3
 controller:
   data:
     max_response_length: 8192
@@ -18,5 +18,6 @@ learner:
   distributed:
     master_port: 30011
 algorithm:
+  tra_v2_gain: 3.0
   training_sampling:
     max_tokens: 8192
