@@ -1,5 +1,7 @@
 # TRA_v2 算法与验证记录
 
+2026-12-04：按用户要求，已删除SwanLab项目TRA_v2中双卡服务器实验的23条run，并经API确认删除完成；7条八卡和3条独立单卡服务器记录保留。文中已删除run以历史ID标识，验证结论、服务器日志、LoRA及检查点保留。
+
 本文的实验编号沿用历史配置文件编号，便于对应日志与SwanLab记录；当前八卡实验的运行优先级及启动命令见[启动清单](tra_v2.md)。
 
 ## Qwen2.5-Math 原生 4K 预算
@@ -12,9 +14,9 @@
 
 实验 7 保持全局 32 题 × 8 回复、LoRA64/128、学习率 2e-5、C=4、tau=100、每10步 AMC23/AIME24 Avg@16；当前配置gain=20，Actor/Learner 同用 GPU 0、1，CUDA Graph 开启。已有训练的第1–50步使用旧gain=5，按用户要求从第51步切换到20，接续原有LoRA、优化器、数据游标和步数；不能将该历史当作全程gain=20的结果。
 
-Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 实测已正常完成 1 步优化、更新后 adapter 加载和 AMC23/AIME24 小样本评估，392 个 LoRA 张量有效、196 个 B 矩阵非零，完整 optimizer/RNG/算法状态及 CUDA Graph 经审计通过：[验证记录](https://swanlab.cn/@qhe/TRA_v2/runs/cprevkpa/chart)。
+Qwen2/Qwen3 的 CPU LoRA 回归与原生预算检查均通过。双卡原生 4K 实测已正常完成 1 步优化、更新后 adapter 加载和 AMC23/AIME24 小样本评估，392 个 LoRA 张量有效、196 个 B 矩阵非零，完整 optimizer/RNG/算法状态及 CUDA Graph 经审计通过：验证记录（历史run `cprevkpa`，云端已删除）。
 
-200 步正式实验记录在 [TRA_v2 / Qwen2.5-Math-1.5B-Instruct](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)。评估现已明确执行“截断即错误”，包括文本已出现正确答案的情况；旧评估缓存重载时也会纠正评分，保留原回复和完整性校验。启动阶段复核了完整基线的 640 条 AMC23 与 480 条 AIME24 回复：7 条及 11 条截断均原本计错，基线指标未因此改变。
+200 步正式实验记录在 TRA_v2 / Qwen2.5-Math-1.5B-Instruct（历史run `oawxyvvt`，云端已删除）。评估现已明确执行“截断即错误”，包括文本已出现正确答案的情况；旧评估缓存重载时也会纠正评分，保留原回复和完整性校验。启动阶段复核了完整基线的 640 条 AMC23 与 480 条 AIME24 回复：7 条及 11 条截断均原本计错，基线指标未因此改变。
 
 实验 7–9 按用户选择启用 `learner.checkpoint.periodic_max_keep: 1`：每 10 步的 LoRA 全部保留，仅保留最新已确认的定期完整恢复状态。清理前验证新状态中的步数、optimizer、RNG，以及旧 LoRA 的副本与校验和；LoRA 位于 `eval_adapters/step_N`，没有相同评估副本时归档到 `checkpoint_adapters/step_N`。旧节点仍可加载评估，但无法精确恢复其优化器状态。日志、逐样本结果和模型目录保留。
 
@@ -67,8 +69,8 @@ $$
 
 | 双卡实测 | 模型 | 训练回复预算 | 评估回复预算 | 正常完成 | 结果 |
 |---|---|---:|---:|---|---|
-| No thinking | Qwen3-1.7B | 128 | **32768** | 2 步，随后完整恢复到 3 步 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/rx92hg5j/chart) |
-| Thinking | Qwen3-1.7B | 256 | 512 | 2 步 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/kp1b6hyc/chart) |
+| No thinking | Qwen3-1.7B | 128 | **32768** | 2 步，随后完整恢复到 3 步 | SwanLab（历史run `rx92hg5j`，云端已删除） |
+| Thinking | Qwen3-1.7B | 256 | 512 | 2 步 | SwanLab（历史run `kp1b6hyc`，云端已删除） |
 
 双卡验证每步为 3 题 × 3 回复，共 9 条，覆盖两 rank 分配不均的尾批。Actor/Learner 同用 GPU 0、1，单 batch 同步交接；两模式均完成真实 rollout、Learner 优化、LoRA 发布和 Actor 加载，以及初始/每步 AMC23、AIME24 小样本评估。每个数据集取 2 题、每题 1 回复，评估请求上限仍为 64。正式配置的 Avg@16 与完整数据集设置已在 CPU 展开检查中核对。
 
@@ -116,11 +118,11 @@ OLMo 3 还显式设置 `actor.engine.scheduler_reserve_full_isl: false`。在vLL
 
 | 编号 | 模型 | 评估回复预算 | 长prompt tokens | 更新LoRA张量 | 训练记录 |
 |---:|---|---:|---:|---:|---|
-| 8 | Qwen2.5-Math-1.5B-Instruct | 8192 | 8325 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/ft7l5m6i/chart) |
-| 9 | Qwen2.5-Math-7B-Instruct | 8192 | 8325 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/js96tomd/chart) |
-| 11 | DeepSeek-R1-Distill-Qwen-1.5B | 32768 | 32878 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/pmyh3bew/chart) |
-| 12 | DeepSeek-R1-Distill-Qwen-7B | 32768 | 32878 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/5t7r001p/chart) |
-| 13 | Olmo-3-7B-Instruct | 32768 | 32909 | 448/448 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/lg9ifjh4/chart) |
+| 8 | Qwen2.5-Math-1.5B-Instruct | 8192 | 8325 | 392/392 | SwanLab（历史run `ft7l5m6i`，云端已删除） |
+| 9 | Qwen2.5-Math-7B-Instruct | 8192 | 8325 | 392/392 | SwanLab（历史run `js96tomd`，云端已删除） |
+| 11 | DeepSeek-R1-Distill-Qwen-1.5B | 32768 | 32878 | 392/392 | SwanLab（历史run `pmyh3bew`，云端已删除） |
+| 12 | DeepSeek-R1-Distill-Qwen-7B | 32768 | 32878 | 392/392 | SwanLab（历史run `5t7r001p`，云端已删除） |
+| 13 | Olmo-3-7B-Instruct | 32768 | 32909 | 448/448 | SwanLab（历史run `lg9ifjh4`，云端已删除） |
 
 实验8、9、11、12各完成两步双Actor/双Learner同步共卡训练，验证时每步2题×2回复、训练回复上限128；7B验证配置在回合之间把冻结base换出到CPU，LoRA与optimizer保留在GPU。实验13为适配两张24 GB卡，先在GPU0上用单Actor/单Learner分时共卡、完整CPU换出完成两步训练，每步2题×1回复、训练回复上限64；再在GPU0、1上分别加载训练后的adapter完成长位置验证。正式八卡配置仍是八Actor/八Learner逐卡共卡。
 
@@ -151,11 +153,11 @@ Math不再继承原生4K总预算，删除了该继承带来的 `controller.data
 
 | 编号 | 模型 | 实际推理总窗口 | 长输入tokens | 更新LoRA张量 | 双卡记录 |
 |---:|---|---:|---:|---:|---|
-| 8 | Qwen2.5-Math-1.5B-Instruct | 40960 | 32900 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/tq10qle1/chart) |
-| 9 | Qwen2.5-Math-7B-Instruct | 40960 | 32900 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/fmtdrysx/chart) |
-| 4 | Qwen3-1.7B Thinking | 73728 | 65648 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/p3emi8ru/chart) |
-| 5 | Qwen3-4B Thinking | 73728 | 65648 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/xcl45dit/chart) |
-| 6 | Qwen3-8B Thinking（缩短上下文） | 4096 | 未做GPU长输入检查 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/71o6vxh7/chart) |
+| 8 | Qwen2.5-Math-1.5B-Instruct | 40960 | 32900 | 392/392 | SwanLab（历史run `tq10qle1`，云端已删除） |
+| 9 | Qwen2.5-Math-7B-Instruct | 40960 | 32900 | 392/392 | SwanLab（历史run `fmtdrysx`，云端已删除） |
+| 4 | Qwen3-1.7B Thinking | 73728 | 65648 | 392/392 | SwanLab（历史run `p3emi8ru`，云端已删除） |
+| 5 | Qwen3-4B Thinking | 73728 | 65648 | 504/504 | SwanLab（历史run `xcl45dit`，云端已删除） |
+| 6 | Qwen3-8B Thinking（缩短上下文） | 4096 | 未做GPU长输入检查 | 504/504 | SwanLab（历史run `71o6vxh7`，云端已删除） |
 
 Qwen3-8B的完整72K窗口，单条BF16 KV约10.125 GiB，加权重约15.26 GiB，已超过一张24GB卡容量。其正式配置仍为12K训练回复/64K评估回复、72K总窗口；双卡验证缩小为4096总窗口、128训练回复/512评估回复，保持相同YaRN、LoRA、双Learner同步训练及共卡交接。**8B的完整窗口目前完成元数据及rotary数值一致性检查，真实64K生成仍待H800验证。**
 
@@ -190,12 +192,12 @@ OLMo模型文件本来携带YaRN factor8、原始窗口8192。为满足“全部
 
 | 优先级 | 模型 | 长输入tokens | 生成tokens | 已更新LoRA张量 | 实测记录 |
 |---:|---|---:|---:|---:|---|
-| 1 | Qwen3-1.7B Thinking | 32880 | 32 / 32 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/fbwvuiym/chart) |
-| 2 | Qwen3-4B Thinking | 32880 | 32 / 32 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/j32dyhe9/chart) |
-| 3 | Qwen3-8B Thinking | 32880 | 32 / 32 | 504/504 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/uq42ls9s/chart) |
-| 4 | Olmo-3-7B-Instruct | 32908 | 32 / 32 | 448/448 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/bd0j1xl3/chart) |
-| 11 | Qwen2.5-Math-7B-Instruct | 3968 | 128 / 128 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/tl71hp4e/chart) |
-| 12 | Qwen2.5-Math-1.5B-Instruct | 3968 | 128 / 128 | 392/392 | [SwanLab](https://swanlab.cn/@qhe/TRA_v2/runs/6xvv2fu4/chart) |
+| 1 | Qwen3-1.7B Thinking | 32880 | 32 / 32 | 392/392 | SwanLab（历史run `fbwvuiym`，云端已删除） |
+| 2 | Qwen3-4B Thinking | 32880 | 32 / 32 | 504/504 | SwanLab（历史run `j32dyhe9`，云端已删除） |
+| 3 | Qwen3-8B Thinking | 32880 | 32 / 32 | 504/504 | SwanLab（历史run `uq42ls9s`，云端已删除） |
+| 4 | Olmo-3-7B-Instruct | 32908 | 32 / 32 | 448/448 | SwanLab（历史run `bd0j1xl3`，云端已删除） |
+| 11 | Qwen2.5-Math-7B-Instruct | 3968 | 128 / 128 | 392/392 | SwanLab（历史run `tl71hp4e`，云端已删除） |
+| 12 | Qwen2.5-Math-1.5B-Instruct | 3968 | 128 / 128 | 392/392 | SwanLab（历史run `6xvv2fu4`，云端已删除） |
 
 Math边界为3968-token输入加128-token回复，总计4096；四条回复均截断并计错。其他模型用超过32K的输入再生成最多32 tokens，截断同样计错。该探针验证位置、KV缓存和LoRA加载路径，没有强制生成完整32K回复，也不是AMC/AIME准确率测评。
 
