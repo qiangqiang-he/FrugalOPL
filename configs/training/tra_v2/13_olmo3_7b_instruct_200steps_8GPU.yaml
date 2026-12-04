@@ -1,16 +1,12 @@
 extends:
   - ../../common/tra_v2_8GPU.yaml
   - ../../models/olmo3_7b_instruct.yaml
+  - ../../common/olmo3_native_yarn.yaml
 run:
-  name: TRA_v2_13_Olmo-3-7B-Instruct_no_yarn_gain5_200steps_8gpus
-  policy:
-    # Disable the model's bundled YaRN in both Actor and Learner.
-    hf_overrides:
-      rope_parameters:
-        rope_type: default
-        rope_theta: 500000.0
+  # Explicit official native YaRN shared by both Actor and Learner.
+  name: TRA_v2_13_Olmo-3-7B-Instruct_native_yarn_gain5_200steps_8gpus
   redis:
-    key_prefix: tra_v2_13_olmo3_7b_instruct_no_yarn_gain5
+    key_prefix: tra_v2_13_olmo3_7b_instruct_native_yarn_gain5
 controller:
   data:
     max_response_length: 8192

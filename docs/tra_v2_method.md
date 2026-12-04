@@ -1,5 +1,7 @@
 # TRA_v2 算法与验证记录
 
+2026-12-05当前配置：15组八卡实验；OLMo恢复官方原生YaRN，新增OLMo Think及Phi两组LongRoPE配置，指定的六组gain改为1。按用户要求已停止双卡完整评估，本轮交付不以新的GPU测试或完整AIME结果为前提。当前设置、优先级及CPU检查见文末；前文旧gain和位置编码设置均为历史记录。
+
 2026-12-04：按用户要求，已删除SwanLab项目TRA_v2中双卡服务器实验的23条run，并经API确认删除完成；7条八卡和3条独立单卡服务器记录保留。文中已删除run以历史ID标识，验证结论、服务器日志、LoRA及检查点保留。
 
 本文的实验编号沿用历史配置文件编号，便于对应日志与SwanLab记录；当前八卡实验的运行优先级及启动命令见[启动清单](tra_v2.md)。
@@ -167,7 +169,7 @@ Qwen3-8B的完整72K窗口，单条BF16 KV约10.125 GiB，加权重约15.26 GiB�
 
 0.5秒显存采样观察到峰值23.59 GiB，全部检查完成后双卡各占1 MiB、无GPU计算进程。五份正式配置及两份共同配置的SHA256与双卡测试版本逐一匹配。实验7仍为66步、退出码130，最新完整恢复状态和LoRA保留，未恢复训练。
 
-## 当前配置：全部停用YaRN，默认gain5，DeepSeek gain3（2026-12-04）
+## 2026-12-04配置：全部停用YaRN，默认gain5，DeepSeek gain3（OLMo已由文末修正替代）
 
 本节替代前两次YaRN长度配置；前文训练结果及运行编号作为历史记录保留。Math两组按用户新要求排至最后：7B为第11优先级、1.5B为第12优先级；逐组顺序、配置和命令见[启动清单](tra_v2.md)。
 
@@ -206,3 +208,52 @@ Math边界为3968-token输入加128-token回复，总计4096；四条回复均�
 本次环境为PyTorch2.10.0+cu129、Transformers5.9.0、vLLM0.19.1、DeepSpeed0.19.7。0.5秒采样观察到峰值22.95 GiB；结束后双卡各1 MiB、无GPU计算进程。测试仅保留各组最新完整恢复状态，adapter与日志保留远端；原生双卡旧实验仍暂停在66步。原模型配置文件SHA256保持不变，12份正式配置及两份共同配置与双卡测试版本逐一匹配。原始轨迹、模型和检查点不回传本机，测试文件不提交GitHub。
 
 八卡H800尚未运行，完整8K训练回复下的峰值显存、通信和吞吐需在目标环境确认。仅修改gain的DeepSeek及Qwen3 No thinking配置没有重复GPU训练；本次验证重点是停用YaRN后的预算、位置编码和执行链路。
+
+## 2026-12-05配置：OLMo原生YaRN、Phi LongRoPE及15组八卡清单
+
+本节是当前设置，替代前文“全部停用YaRN”等历史配置。完整15组表格和每组命令见[八卡启动清单](tra_v2.md)。三组Qwen3 Thinking（配置4、5、6）、Qwen3-4B-Instruct-2507（配置10）及DeepSeek两组（配置11、12）的gain改为1；三组Qwen3 No thinking基座保持5。新增OLMo Think、Phi Instruct、Phi Reasoning的gain均为5，OLMo Instruct与Math两组也保持5。
+
+优先级为：Qwen3三组Thinking → 2507 → Qwen3三组No thinking → Phi Instruct → Phi Reasoning → OLMo Think → OLMo Instruct → DeepSeek 7B/1.5B → Math 7B/1.5B。配置文件编号保留历史编号，新模型依次为14（OLMo Think）、15（Phi Instruct）、16（Phi Reasoning），与优先级编号分开。
+
+### OLMo两组：保留官方原生YaRN
+
+| 字段 | Instruct与Think当前设置 |
+|---|---:|
+| 原始上下文 | 8192 |
+| YaRN factor | 8.0 |
+| 模型位置上限 | 65536 |
+| RoPE theta | 500000 |
+| Sliding window | 4096 |
+| attention_factor | 1.2079441541679836 |
+| beta_fast / beta_slow | 32 / 1 |
+| 训练回复上限 | 8192 |
+| 评估回复上限 | 32768 |
+| Actor执行窗口（含prompt） | 40960 |
+| Learner序列上限（含教师prompt） | 16384 |
+
+来源为[Instruct官方配置](https://huggingface.co/allenai/Olmo-3-7B-Instruct/blob/main/config.json)与[Think官方配置](https://huggingface.co/allenai/Olmo-3-7B-Think/blob/main/config.json)。`configs/common/olmo3_native_yarn.yaml`显式写入这些官方参数，由共享 `run.policy.hf_overrides`同时传给Actor和Learner；不再覆盖为普通RoPE，也不改写模型文件。40K是本实验执行上限，模型本身仍按65536位置上限和factor8编码。
+
+两个模型分别使用自己下载目录中的tokenizer和chat template。Think不能借用Instruct的system；检查以实际发布的 `chat_template.jinja` 为准，而非手写模型卡里的示例。训练/评估问题提示词仍用项目现有 `KL_OPSD_STUDENT_PROMPT`。OLMo没有Qwen式可切换的Thinking模板参数，其推理由Think检查点和原生模板决定。
+
+### Phi两组：官方LongRoPE长分支与融合LoRA
+
+[Phi-4-mini-instruct配置](https://huggingface.co/microsoft/Phi-4-mini-instruct/blob/main/config.json)与[Phi-4-mini-reasoning配置](https://huggingface.co/microsoft/Phi-4-mini-reasoning/blob/main/config.json)均为Phi3架构，原始位置窗口4096、模型上限131072、theta10000、partial_rotary_factor=0.75，每组48个LongRoPE频率因子；不是YaRN。本实验训练回复8192、评估回复32768、Actor总窗口40960、Learner序列上限16384；保留模型的128K归一化，不用40K执行上限重新计算缩放。
+
+需显式处理两个库的分支选择差异：[vLLM 0.19.1](https://github.com/vllm-project/vllm/blob/v0.19.1/vllm/model_executor/layers/rotary_embedding/phi3_long_rope_scaled_rope.py)在运行窗口超过4096时从首token起固定使用long_factor；[Transformers 5.9](https://github.com/huggingface/transformers/blob/v5.9.0/src/transformers/modeling_rope_utils.py)会按当前输入长度选择short/long。Instruct官方short_factor为全1，与long_factor不同；Reasoning的两组因子本来就相同。因此，仅同时读取原模型配置，并不能保证Instruct短训练样本与长窗口Actor的编码一致。
+
+`configs/common/phi4_mini_longrope.yaml`保留官方long_factor，并在共享配置中令short_factor引用同一组官方长频率，明确让HF也固定采用长分支。**这是对Instruct短分支选择的对齐，不是声称原始short_factor未改动。** Actor和Learner都读取该共享配置，原始模型文件不改写。保留factor32、original_max_position_embeddings4096及128K位置上限；不添加YaRN或自拟频率。Reasoning原始两组因子已相同，数值保持一致。
+
+Phi的HF权重使用融合投影，LoRA目标为 `qkv_proj、o_proj、gate_up_proj、down_proj`，不是Qwen的七个拆分层名。两个正式Phi profile均设置该列表；使用Transformers/vLLM内置Phi3实现，保持trust_remote_code=false。两组使用各自原生模板，Reasoning模板自动提供其数学专家system；评估采样继续沿用项目temperature0.6、top_p0.95与Avg@16。
+
+### 本轮检查与停止状态
+
+- 本机WSL解析全部15份完整继承配置，核对gain、模式、训练/评估预算、8卡共卡、单batch同步、200步、每10步评估、LoRA64/128、学习率2e-5、SwanLab项目、唯一run名称/Redis前缀/分布式端口，以及15组命令与优先级一一对应。
+- 仅下载配置、模板及权重索引等小型元数据，没有下载模型权重到笔记本。用真实架构在meta设备构造模型，逐项核对目标投影在官方权重索引中存在、LoRA形状及基础参数冻结。
+- OLMo Instruct/Think各224组投影，rank64参数159,907,840；Phi Instruct/Reasoning各128组投影，rank64参数92,274,688。真实微型Phi完成两步LoRA更新，基础参数逐项保持不变，adapter保存/重载后的logits精确一致。
+- 在服务器CPU上直接比较已安装HF与vLLM的rotary实现，未启动LLM或GPU引擎。OLMo两组YaRN、Phi两组LongRoPE，在位置0、1、2048、4095、4096、8191、8192、32768、40959以及回到短位置后的cos/sin最大绝对差均为 **0**。Phi的短输入不会再切回另一组频率。
+
+CPU记录位于本机 `tests/outputs/tra_v2_native_profiles_20261205/cpu.json`，位置编码对照位于双卡服务器 `tests/outputs/tra_v2_native_profiles_20261205/rotary.json`。测试代码、元数据与原始日志不提交GitHub。
+
+用户改变要求前，OLMo恢复原生YaRN的短训练已完成两步：448/448个LoRA张量变化、224个B非零，Actor成功加载step2，优化器/RNG及SwanLab标量核对通过。这是执行链路验证。随后启动的完整AIME24 Avg@16已按用户要求中止，双卡显存回落至各1 MiB；没有新的完整480条AIME结果，也没有继续运行长位置GPU探针。
+
+本轮不再进行GPU训练或评估。新增三组配置尚未在真实GPU上验证adapter加载、完整8K训练或H800八卡峰值、通信与吞吐；元数据和CPU通过不等同于这些验证完成。旧Qwen2.5-Math双卡实验仍暂停在66步，未恢复训练。

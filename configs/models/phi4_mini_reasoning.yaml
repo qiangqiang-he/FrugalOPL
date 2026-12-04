@@ -1,0 +1,7 @@
+extends: ../common/phi4_mini_longrope.yaml
+run:
+  group: Phi-4-mini-reasoning
+  policy:
+    model_name_or_path: microsoft/Phi-4-mini-reasoning
+algorithm:
+  enable_thinking: true

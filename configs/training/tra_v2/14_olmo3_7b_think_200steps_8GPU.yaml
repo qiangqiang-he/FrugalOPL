@@ -1,0 +1,16 @@
+extends:
+  - ../../common/tra_v2_8GPU.yaml
+  - ../../models/olmo3_7b_think.yaml
+  - ../../common/olmo3_native_yarn.yaml
+run:
+  name: TRA_v2_14_Olmo-3-7B-Think_native_yarn_gain5_200steps_8gpus
+  redis:
+    key_prefix: tra_v2_14_olmo3_7b_think_native_yarn_gain5
+actor:
+  engine:
+    max_model_len: 40960
+    gpu_memory_utilization: 0.70
+    scheduler_reserve_full_isl: false
+learner:
+  distributed:
+    master_port: 30014
