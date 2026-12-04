@@ -2,21 +2,23 @@
 
 全部实验均为 **200 steps、学习率 2e-5、LoRA rank64/alpha128**，全局 batch 为 **32 题 × 8 回复**。实验 1–6、8–13 使用八卡共卡，实验 7 使用双卡共卡。
 
-初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**。实验 1–6、10–13 使用 **32K 回复**预算；实验 8–9 训练保留 **4K 总上下文（prompt + 回复）**，评估为 **8K 回复**，使用 YaRN 扩展至 16K 总窗口。实验 7 保留原生 4K 总窗口。SwanLab Project 为 **TRA_v2**，按模型分组。
+初始及每 **10 steps** 评估一次 **AMC23、AIME24**，均为 **Avg@16**，单次评估请求最多64条回复。实验 4–6 使用 **12K 训练回复 / 64K 评估回复**，实验 8–9 使用 **8K 训练回复 / 32K 评估回复**；两组均使用 Actor/Learner 共享的静态 YaRN。实验 1–3、10–13 保持 **8K 训练回复 / 32K 评估回复**；实验 7 保留原生 4K 总窗口。SwanLab Project 为 **TRA_v2**，按模型分组。
 
 共同超参：`tra_v2_clip: 4`、`tra_v2_tau: 100`、**`tra_v2_gain: 20`（全部配置统一）**。
+
+YaRN 只在 `run.policy.hf_overrides` 定义一次，包括扩展后的 `max_position_embeddings`，Actor、Learner 及冻结 base/teacher 共用。实验4–6总窗口72K、Learner训练序列上限20K；实验8–9总窗口40K、Learner训练序列上限16K，均为 prompt 预留8K。这五组使用新运行名称，应从头启动。
 
 | 编号 | 模型 | 模式 | GPU | gain | 训练预算 | 评估预算 | 状态 |
 |---:|---|---|---:|---:|---|---|---|
 | [1](#1-qwen3-17b--no-thinking) | Qwen3-1.7B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
 | [2](#2-qwen3-4b--no-thinking) | Qwen3-4B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
 | [3](#3-qwen3-8b--no-thinking) | Qwen3-8B | No thinking | 8 | 20 | 回复 8K | 回复 32K | 已配置 |
-| [4](#4-qwen3-17b--thinking) | Qwen3-1.7B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
-| [5](#5-qwen3-4b--thinking) | Qwen3-4B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
-| [6](#6-qwen3-8b--thinking) | Qwen3-8B | Thinking | 8 | 20 | 回复 16K | 回复 32K | 已配置 |
+| [4](#4-qwen3-17b--thinking) | Qwen3-1.7B | Thinking | 8 | 20 | 回复 12K | 回复 64K（YaRN） | 双卡链路及长位置通过；八卡待运行 |
+| [5](#5-qwen3-4b--thinking) | Qwen3-4B | Thinking | 8 | 20 | 回复 12K | 回复 64K（YaRN） | 双卡链路及长位置通过；八卡待运行 |
+| [6](#6-qwen3-8b--thinking) | Qwen3-8B | Thinking | 8 | 20 | 回复 12K | 回复 64K（YaRN） | 缩短上下文链路通过；64K待H800验证 |
 | [7](#7-qwen25-math-15b-instruct--双卡--原生-4k) | **Qwen2.5-Math-1.5B-Instruct** | No thinking | **2** | **20** | 总上下文 4K | 总上下文 4K | **[已暂停：66/200步](https://swanlab.cn/@qhe/TRA_v2/runs/oawxyvvt/chart)** |
-| [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 回复 8K（YaRN） | 验证通过；八卡待运行 |
-| [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 总上下文 4K | 回复 8K（YaRN） | 验证通过；八卡待运行 |
+| [8](#8-qwen25-math-15b-instruct--八卡--gain20) | Qwen2.5-Math-1.5B-Instruct | No thinking | 8 | 20 | 回复 8K | 回复 32K（YaRN） | 双卡链路及长位置通过；八卡待运行 |
+| [9](#9-qwen25-math-7b-instruct--八卡--gain20) | Qwen2.5-Math-7B-Instruct | No thinking | 8 | 20 | 回复 8K | 回复 32K（YaRN） | 双卡链路及长位置通过；八卡待运行 |
 | [10](#10-qwen3-4b-instruct-2507--no-thinking) | Qwen3-4B-Instruct-2507 | No thinking | 8 | 20 | 回复 8K | 回复 32K | 待运行 |
 | [11](#11-deepseek-r1-distill-qwen-15b--原生推理) | DeepSeek-R1-Distill-Qwen-1.5B | 原生 R1 推理 | 8 | 20 | 回复 8K | 回复 32K | 验证通过；八卡待运行 |
 | [12](#12-deepseek-r1-distill-qwen-7b--原生推理) | DeepSeek-R1-Distill-Qwen-7B | 原生 R1 推理 | 8 | 20 | 回复 8K | 回复 32K | 验证通过；八卡待运行 |
@@ -59,7 +61,7 @@ bash scripts/start_train.sh configs/training/tra_v2/03_qwen3_8b_no_thinking_200s
 
 ## 4. Qwen3-1.7B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/04_qwen3_1p7b_thinking_200steps_8GPU.yaml)
+训练回复 **12K**，评估回复 **64K**；共享 YaRN `factor=2.25`，原始窗口32768，总窗口73728（72K，另含8K prompt）。`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/04_qwen3_1p7b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-1.7B
@@ -68,7 +70,7 @@ bash scripts/start_train.sh configs/training/tra_v2/04_qwen3_1p7b_thinking_200st
 
 ## 5. Qwen3-4B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/05_qwen3_4b_thinking_200steps_8GPU.yaml)
+训练回复 **12K**，评估回复 **64K**；共享 YaRN 与实验4相同。`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/05_qwen3_4b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-4B
@@ -77,7 +79,7 @@ bash scripts/start_train.sh configs/training/tra_v2/05_qwen3_4b_thinking_200step
 
 ## 6. Qwen3-8B · Thinking
 
-训练回复预算 **16K**；`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/06_qwen3_8b_thinking_200steps_8GPU.yaml)
+训练回复 **12K**，评估回复 **64K**；共享 YaRN 与实验4相同，Actor 显存比例0.70用于80GB H800共卡。`tra_v2_gain: 20`。[配置文件](../configs/training/tra_v2/06_qwen3_8b_thinking_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-8B
@@ -97,20 +99,20 @@ bash scripts/start_train.sh configs/training/tra_v2/07_qwen25_math_1p5b_native4k
 
 ## 8. Qwen2.5-Math-1.5B-Instruct · 八卡 · gain=20
 
-`tra_v2_gain: 20`；训练仍为 **4K 总上下文**，评估回复上限 **8192**。YaRN 使用 `factor: 4.0`、原始窗口 `4096`、`rope_theta: 10000`，Actor 总窗口 **16384**，容纳完整回复与 prompt。Actor/Learner 使用同一 YaRN 设置，训练预算仍按每题教师 prompt 扣减。[配置文件](../configs/training/tra_v2/08_qwen25_math_1p5b_train4k_eval8k_yarn_gain20_200steps_8GPU.yaml)
+训练回复 **8K**，评估回复 **32K**；`tra_v2_gain: 20`。共享 YaRN 使用 `factor=10`、原始窗口4096、`rope_theta=10000`，总窗口40960（40K，另含8K prompt）；Learner 序列上限16384，容纳教师 prompt 与完整训练回复。[配置文件](../configs/training/tra_v2/08_qwen25_math_1p5b_train8k_eval32k_yarn_gain20_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-1.5B-Instruct
-bash scripts/start_train.sh configs/training/tra_v2/08_qwen25_math_1p5b_train4k_eval8k_yarn_gain20_200steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/tra_v2/08_qwen25_math_1p5b_train8k_eval32k_yarn_gain20_200steps_8GPU.yaml
 ```
 
 ## 9. Qwen2.5-Math-7B-Instruct · 八卡 · gain=20
 
-`tra_v2_gain: 20`；训练为 **4K 总上下文**，评估为 **8K 回复**，YaRN 与实验 8 相同。其余训练、评估和八卡同步共卡设置保持一致。[配置文件](../configs/training/tra_v2/09_qwen25_math_7b_train4k_eval8k_yarn_gain20_200steps_8GPU.yaml)
+训练回复 **8K**，评估回复 **32K**；`tra_v2_gain: 20`，共享 YaRN 与实验8相同。[配置文件](../configs/training/tra_v2/09_qwen25_math_7b_train8k_eval32k_yarn_gain20_200steps_8GPU.yaml)
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen2.5-Math-7B-Instruct
-bash scripts/start_train.sh configs/training/tra_v2/09_qwen25_math_7b_train4k_eval8k_yarn_gain20_200steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/tra_v2/09_qwen25_math_7b_train8k_eval32k_yarn_gain20_200steps_8GPU.yaml
 ```
 
 ## 10. Qwen3-4B-Instruct-2507 · No thinking

@@ -1,19 +1,12 @@
 extends:
-  - ../../common/tra_v2_8GPU.yaml
+  - ../../common/tra_v2_qwen3_thinking_train12k_eval64k_yarn.yaml
   - ../../models/qwen3_4b.yaml
 run:
-  name: TRA_v2_05_Qwen3-4B_thinking_200steps_8gpus
+  name: TRA_v2_05_Qwen3-4B_thinking_train12k_eval64k_yarn_200steps_8gpus
   redis:
-    key_prefix: tra_v2_05_qwen3_4b_thinking
+    key_prefix: tra_v2_05_qwen3_4b_thinking_train12k_eval64k_yarn
 learner:
-  max_sequence_length: 24576
   distributed:
     master_port: 30005
-controller:
-  data:
-    max_response_length: 16384
 algorithm:
   enable_thinking: true
-  tra_v2_gain: 20.0
-  training_sampling:
-    max_tokens: 16384

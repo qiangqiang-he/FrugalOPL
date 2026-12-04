@@ -1,0 +1,29 @@
+# Full 8K training replies and 32K evaluation replies, with an 8K prompt budget.
+extends: tra_v2_8GPU.yaml
+run:
+  policy:
+    hf_overrides:
+      max_position_embeddings: 40960
+      rope_parameters:
+        rope_type: yarn
+        factor: 10.0
+        original_max_position_embeddings: 4096
+        rope_theta: 10000.0
+actor:
+  engine:
+    max_model_len: 40960
+    gpu_memory_utilization: 0.60
+  evaluation:
+    generation:
+      max_response_length: 32768
+controller:
+  data:
+    max_prompt_length: 8192
+    max_response_length: 8192
+learner:
+  max_sequence_length: 16384
+  checkpoint:
+    periodic_max_keep: 1
+algorithm:
+  training_sampling:
+    max_tokens: 8192
