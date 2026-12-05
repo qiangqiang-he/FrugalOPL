@@ -2,6 +2,8 @@
 
 2026-12-05当前配置：15组八卡实验；OLMo恢复官方原生YaRN，新增OLMo Think及Phi两组LongRoPE配置，指定的八组gain为1，包含清单第9项Phi Reasoning与第10项OLMo Think；OLMo Instruct按追加要求设为gain20，其余六组gain5。按用户要求已停止双卡完整评估，本轮交付不以新的GPU测试或完整AIME结果为前提。当前设置、优先级及CPU检查见文末；前文旧gain和位置编码设置均为历史记录。
 
+逐层修正：OLMo Instruct/Think当前通过 `olmo3_full_attention_yarn: true` 让HF训练与vLLM一样，仅8个Full层用YaRN、24个Sliding层用普通RoPE。此前仅核对独立rotary模块的cos/sin差为0，不能证明逐层训推一致；原“完全一致”结论检查不充分。修复及逐层验证见文末，使用新的 `full_only_yarn` run名称。
+
 2026-12-04：按用户要求，已删除SwanLab项目TRA_v2中双卡服务器实验的23条run，并经API确认删除完成；7条八卡和3条独立单卡服务器记录保留。文中已删除run以历史ID标识，验证结论、服务器日志、LoRA及检查点保留。
 
 本文的实验编号沿用历史配置文件编号，便于对应日志与SwanLab记录；当前八卡实验的运行优先级及启动命令见[启动清单](tra_v2.md)。
@@ -211,7 +213,7 @@ Math边界为3968-token输入加128-token回复，总计4096；四条回复均�
 
 ## 2026-12-05配置：OLMo原生YaRN、Phi LongRoPE及15组八卡清单
 
-本节是当前设置，替代前文“全部停用YaRN”等历史配置。完整15组表格和每组命令见[八卡启动清单](tra_v2.md)。三组Qwen3 Thinking（配置4、5、6）、Qwen3-4B-Instruct-2507（配置10）、DeepSeek两组（配置11、12）、OLMo Think（配置14）及Phi Reasoning（配置16）的gain均为1；OLMo Instruct（配置13）的gain按用户追加要求由5改为20；三组Qwen3 No thinking基座、Phi Instruct与Math两组保持5。清单第9、10项此前已由5降为1，各次修改均同步更新运行名称和Redis前缀；OLMo Instruct当前使用新的 `native_yarn_gain20` run。
+本节是当前设置，替代前文“全部停用YaRN”等历史配置。完整15组表格和每组命令见[八卡启动清单](tra_v2.md)。三组Qwen3 Thinking（配置4、5、6）、Qwen3-4B-Instruct-2507（配置10）、DeepSeek两组（配置11、12）、OLMo Think（配置14）及Phi Reasoning（配置16）的gain均为1；OLMo Instruct（配置13）的gain按用户追加要求由5改为20；三组Qwen3 No thinking基座、Phi Instruct与Math两组保持5。清单第9、10项此前已由5降为1，各次修改均同步更新运行名称和Redis前缀；OLMo两组逐层修正后使用新的 `full_only_yarn_gain20` / `full_only_yarn_gain1` run。
 
 优先级为：Qwen3三组Thinking → 2507 → Qwen3三组No thinking → Phi Instruct → Phi Reasoning → OLMo Think → OLMo Instruct → DeepSeek 7B/1.5B → Math 7B/1.5B。配置文件编号保留历史编号，新模型依次为14（OLMo Think）、15（Phi Instruct）、16（Phi Reasoning），与优先级编号分开。
 
@@ -231,7 +233,7 @@ Math边界为3968-token输入加128-token回复，总计4096；四条回复均�
 | Actor执行窗口（含prompt） | 40960 |
 | Learner序列上限（含教师prompt） | 16384 |
 
-来源为[Instruct官方配置](https://huggingface.co/allenai/Olmo-3-7B-Instruct/blob/main/config.json)与[Think官方配置](https://huggingface.co/allenai/Olmo-3-7B-Think/blob/main/config.json)。`configs/common/olmo3_native_yarn.yaml`显式写入这些官方参数，由共享 `run.policy.hf_overrides`同时传给Actor和Learner；不再覆盖为普通RoPE，也不改写模型文件。40K是本实验执行上限，模型本身仍按65536位置上限和factor8编码。
+来源为[Instruct官方配置](https://huggingface.co/allenai/Olmo-3-7B-Instruct/blob/main/config.json)与[Think官方配置](https://huggingface.co/allenai/Olmo-3-7B-Think/blob/main/config.json)。`configs/common/olmo3_native_yarn.yaml`显式写入这些官方参数，由共享 `run.policy.hf_overrides`同时传给Actor和Learner；不改写模型文件。另通过 `run.policy.olmo3_full_attention_yarn: true` 指定HF逐层应用：第4、8、12、16、20、24、28、32层使用YaRN，其余24个Sliding层使用theta500000的普通RoPE，attention scaling为1。40K是本实验执行上限，模型本身仍保留65536位置上限和factor8参数。
 
 两个模型分别使用自己下载目录中的tokenizer和chat template。Think不能借用Instruct的system；检查以实际发布的 `chat_template.jinja` 为准，而非手写模型卡里的示例。训练/评估问题提示词仍用项目现有 `KL_OPSD_STUDENT_PROMPT`。OLMo没有Qwen式可切换的Thinking模板参数，其推理由Think检查点和原生模板决定。
 
@@ -250,10 +252,31 @@ Phi的HF权重使用融合投影，LoRA目标为 `qkv_proj、o_proj、gate_up_pr
 - 本机WSL解析全部15份完整继承配置，核对gain、模式、训练/评估预算、8卡共卡、单batch同步、200步、每10步评估、LoRA64/128、学习率2e-5、SwanLab项目、唯一run名称/Redis前缀/分布式端口，以及15组命令与优先级一一对应。
 - 仅下载配置、模板及权重索引等小型元数据，没有下载模型权重到笔记本。用真实架构在meta设备构造模型，逐项核对目标投影在官方权重索引中存在、LoRA形状及基础参数冻结。
 - OLMo Instruct/Think各224组投影，rank64参数159,907,840；Phi Instruct/Reasoning各128组投影，rank64参数92,274,688。真实微型Phi完成两步LoRA更新，基础参数逐项保持不变，adapter保存/重载后的logits精确一致。
-- 在服务器CPU上直接比较已安装HF与vLLM的rotary实现，未启动LLM或GPU引擎。OLMo两组YaRN、Phi两组LongRoPE，在位置0、1、2048、4095、4096、8191、8192、32768、40959以及回到短位置后的cos/sin最大绝对差均为 **0**。Phi的短输入不会再切回另一组频率。
+- 在服务器CPU上比较独立的HF/vLLM rotary模块，OLMo两组YaRN、Phi两组LongRoPE在采样位置上的cos/sin最大绝对差均为 **0**。该项旧检查没有追踪OLMo每层实际选用的模块，不能证明其逐层一致；后续发现的24个Sliding层分歧及修复见下节。Phi的短输入不会再切回另一组频率。
 
 CPU记录位于本机 `tests/outputs/tra_v2_native_profiles_20261205/cpu.json`，位置编码对照位于双卡服务器 `tests/outputs/tra_v2_native_profiles_20261205/rotary.json`。测试代码、元数据与原始日志不提交GitHub。
 
 用户改变要求前，OLMo恢复原生YaRN的短训练已完成两步：448/448个LoRA张量变化、224个B非零，Actor成功加载step2，优化器/RNG及SwanLab标量核对通过。这是执行链路验证。随后启动的完整AIME24 Avg@16已按用户要求中止，双卡显存回落至各1 MiB；没有新的完整480条AIME结果，也没有继续运行长位置GPU探针。
 
 本轮不再进行GPU训练或评估。新增三组配置尚未在真实GPU上验证adapter加载、完整8K训练或H800八卡峰值、通信与吞吐；元数据和CPU通过不等同于这些验证完成。旧Qwen2.5-Math双卡实验仍暂停在66步，未恢复训练。
+
+### OLMo逐层YaRN修复：仅Full Attention启用
+
+逐层审计发现：[Transformers5.9.0原生OLMo3](https://github.com/huggingface/transformers/blob/v5.9.0/src/transformers/models/olmo3/modeling_olmo3.py)把同一组YaRN位置编码传给全部32层，而[vLLM0.19.1](https://github.com/vllm-project/vllm/blob/v0.19.1/vllm/model_executor/models/olmo2.py)只在8个Full层使用YaRN、24个Sliding层使用普通RoPE。旧的独立rotary模块数值检查没有覆盖这一分歧，不能作为完整训推一致的证据。
+
+当前共享profile通过 `olmo3_full_attention_yarn: true` 选择 `utils/olmo3_layerwise_rope.py` 的HF兼容加载类。HF原有层结构、权重名及前向计算保留：每次模型前向计算一组Full YaRN和一组Sliding普通RoPE，在每个attention调用前按 `attention_type` 选择。普通RoPE使用theta500000、attention scaling=1；YaRN保留官方factor8和attention_factor约1.207944。只有按1起算的第4、8、12、16、20、24、28、32层使用YaRN。
+
+Learner与独立Teacher本来就通过 `policy_model_factory` 加载模型；LoRA学生、关闭adapter后的固定初始学生及特权教师均使用这一修复。没有修改已安装的Transformers/vLLM包，没有全参数训练或基础权重变更。每次前向的两套位置编码独立保留，梯度检查点重算不依赖可被其他teacher前向覆盖的缓存。
+
+验证已在本机WSL和服务器CPU完成：
+
+- 按真实模型的32层排列、128维head和官方YaRN参数构造微型OLMo3，通过正式factory加载，附加LoRA64/128；逐层观察确认8个Full层用YaRN、24个Sliding层用普通RoPE。
+- 正式BF16加载路径的32层真实CPU前向同样通过，Full/Sliding两套inv_freq均保留float32，位置编码按实际隐藏状态转为BF16。
+- 与“原生HF模型在Sliding层独立计算普通RoPE”的参考前向比较，logits精确一致；载入原始base无权重缺失，参数名称不变。
+- 关闭梯度检查点、非重入检查点、重入检查点三种模式各训练两步；梯度及更新相互一致，224个LoRA B均非零，基础参数逐项保持不变。穿插不同位置的冻结teacher前向后再反向重算，也保持一致。
+- 三种模式的adapter保存/重载后logits精确一致；关闭adapter后的冻结初始学生输出保持初始值。检查点仍是原始基座路径加原有LoRA张量格式。
+- 对照服务器实际安装的vLLM逐层Attention构造器，CPU替身仅替换GPU权重分配、attention后端和TP接口，保留真实RoPE选择和频率实现。全部32层在float32及bfloat16下的采样cos/sin最大绝对差均为 **0**，采样位置覆盖0、1、4095、8191、8192、16384、32768、40959。
+
+本机记录在 `tests/outputs/olmo_layerwise_fix_20261205/cpu.json`，服务器记录在同名路径。本轮未启动GPU引擎或GPU训练，没有重新评估AIME准确率；逐层位置编码一致不表示不同推理后端的完整模型logits必然逐位相同。H800八卡峰值、吞吐及完整8K训练仍未由本轮测试覆盖。
+
+OLMo Instruct保持gain20、Think保持gain1；均继续训练回复8K、评估回复32K。运行名称及Redis前缀改为 `full_only_yarn_gain20` / `full_only_yarn_gain1`，以区分旧的全层YaRN Learner结果。部署时须同时更新源码和配置，再用启动清单中的相应命令从头启动；原有进程不会自动载入修复，也不将旧的优化器状态作为本次修复后的精确续训状态。

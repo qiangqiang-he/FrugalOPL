@@ -3,9 +3,9 @@ extends:
   - ../../models/olmo3_7b_think.yaml
   - ../../common/olmo3_native_yarn.yaml
 run:
-  name: TRA_v2_14_Olmo-3-7B-Think_native_yarn_gain1_200steps_8gpus
+  name: TRA_v2_14_Olmo-3-7B-Think_full_only_yarn_gain1_200steps_8gpus
   redis:
-    key_prefix: tra_v2_14_olmo3_7b_think_native_yarn_gain1
+    key_prefix: tra_v2_14_olmo3_7b_think_full_only_yarn_gain1
 actor:
   engine:
     max_model_len: 40960

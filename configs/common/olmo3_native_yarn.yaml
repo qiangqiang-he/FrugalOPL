@@ -1,6 +1,7 @@
 # Official Olmo-3-7B Instruct/Think configuration, not an extra extension.
 run:
   policy:
+    olmo3_full_attention_yarn: true
     hf_overrides:
       max_position_embeddings: 65536
       sliding_window: 4096

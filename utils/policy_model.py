@@ -15,8 +15,16 @@ def policy_trust_remote_code(policy: Mapping[str, object]) -> bool:
 
 
 def policy_model_factory(policy: Mapping[str, object]):
-    """Keep causal-LM loading unchanged unless a multimodal profile opts in."""
+    """Select native loading or an explicitly configured compatibility path."""
     loader = policy.get("model_loader", "causal_lm")
+    olmo_layerwise = policy.get("olmo3_full_attention_yarn", False)
+    if type(olmo_layerwise) is not bool:
+        raise TypeError("run.policy.olmo3_full_attention_yarn must be a boolean.")
+    if olmo_layerwise:
+        if loader != "causal_lm":
+            raise ValueError("OLMo3 full-attention-only YaRN requires model_loader=causal_lm.")
+        from utils.olmo3_layerwise_rope import Olmo3FullAttentionYaRNForCausalLM
+        return Olmo3FullAttentionYaRNForCausalLM
     if loader == "causal_lm":
         from transformers import AutoModelForCausalLM
         return AutoModelForCausalLM

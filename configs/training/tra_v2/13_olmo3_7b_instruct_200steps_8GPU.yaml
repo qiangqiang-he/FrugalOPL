@@ -3,10 +3,10 @@ extends:
   - ../../models/olmo3_7b_instruct.yaml
   - ../../common/olmo3_native_yarn.yaml
 run:
-  # Explicit official native YaRN shared by both Actor and Learner.
-  name: TRA_v2_13_Olmo-3-7B-Instruct_native_yarn_gain20_200steps_8gpus
+  # YaRN only on full-attention layers in both Actor and Learner.
+  name: TRA_v2_13_Olmo-3-7B-Instruct_full_only_yarn_gain20_200steps_8gpus
   redis:
-    key_prefix: tra_v2_13_olmo3_7b_instruct_native_yarn_gain20
+    key_prefix: tra_v2_13_olmo3_7b_instruct_full_only_yarn_gain20
 controller:
   data:
     max_response_length: 8192
