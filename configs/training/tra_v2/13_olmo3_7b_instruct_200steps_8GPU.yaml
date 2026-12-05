@@ -4,9 +4,9 @@ extends:
   - ../../common/olmo3_native_yarn.yaml
 run:
   # Explicit official native YaRN shared by both Actor and Learner.
-  name: TRA_v2_13_Olmo-3-7B-Instruct_native_yarn_gain5_200steps_8gpus
+  name: TRA_v2_13_Olmo-3-7B-Instruct_native_yarn_gain20_200steps_8gpus
   redis:
-    key_prefix: tra_v2_13_olmo3_7b_instruct_native_yarn_gain5
+    key_prefix: tra_v2_13_olmo3_7b_instruct_native_yarn_gain20
 controller:
   data:
     max_response_length: 8192
@@ -23,5 +23,6 @@ learner:
   distributed:
     master_port: 30013
 algorithm:
+  tra_v2_gain: 20.0
   training_sampling:
     max_tokens: 8192
