@@ -1,0 +1,18 @@
+extends: ../../common/fkl_standard_opsd_gradient_8GPU.yaml
+run:
+  name: GradPair_Standard-OPSD_Qwen3-4B_no-thinking_100steps_b16n4_wave4_len4096_8gpus
+  group: Qwen3-4B-FKL-vs-Standard-OPSD
+  policy:
+    model_name_or_path: /models/Qwen3-4B
+  redis:
+    key_prefix: gradpair_qwen3_4b_standard_opsd_wave4_8gpu
+learner:
+  distributed:
+    master_port: 30174
+  gradient_comparison:
+    training_target: standard_opsd
+algorithm:
+  plugin: StandardOPSDPlugin
+  algo_name: standard_OPSD
+  self_shot_format: null
+  kl_token_clip: 1.0e-6

@@ -1,0 +1,64 @@
+# Eight 80-GB GPUs, shared by Actor and Learner; four batches per rollout wave.
+extends: teacher_alignment.yaml
+
+eval_interval: 0
+save_ckpt_interval: 100
+save_question_accuracy: false
+run:
+  swanlab:
+    enabled: true
+    project: TCDO
+controller:
+  max_steps: 100
+  max_inflight_batches: 4
+  train_prompt_batch_size: 16
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  data:
+    eval: []
+    max_prompt_length: 4096
+    max_response_length: 4096
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    enforce_eager: false
+    max_model_len: 8192
+    gpu_memory_utilization: 0.65
+    max_num_seqs: 32
+    max_num_batched_tokens: 4096
+    sleep_engine_after_turn: true
+    sleep_level: 1
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 8, 16, 32]
+  evaluation:
+    enabled: false
+    before_training: false
+learner:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  max_sequence_length: 8192
+  execution:
+    offload_frozen_base_between_turns: false
+  checkpoint:
+    save_initial: false
+    max_keep: 1
+  gradient_comparison:
+    enabled: true
+    targets:
+      fkl:
+        plugin: FKLPlugin
+        algo_name: FKL
+        kl_top_k: 512
+        kl_token_clip: null
+        self_shot_format: conversation
+      standard_opsd:
+        plugin: StandardOPSDPlugin
+        algo_name: standard_OPSD
+        kl_top_k: 512
+        kl_token_clip: 1.0e-6
+        self_shot_format: null
+algorithm:
+  enable_thinking: false
+  training_sampling:
+    max_tokens: 4096
+    n: 4

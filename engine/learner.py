@@ -2532,7 +2532,12 @@ class Learner:
         enriched: Signals = dict(logical)
         enriched.update(dict(additions))
         micro_batches = self.build_micro_batches(enriched)
-        metrics, raw_learner_metrics = self._train_micro_batches(micro_batches)
+        comparison_cfg = self.learner_cfg.get("gradient_comparison", {})
+        if comparison_cfg.get("enabled", False):
+            from utils.gradient_comparison import train_with_gradient_comparison
+            metrics, raw_learner_metrics = train_with_gradient_comparison(self, logical, micro_batches)
+        else:
+            metrics, raw_learner_metrics = self._train_micro_batches(micro_batches)
         return self._training_result(
             logical, metrics, raw_learner_metrics,
             rollout_count=int(logical["rollout_count"]), question_accuracies=question_accuracies,
@@ -2649,11 +2654,16 @@ class Learner:
             result["timing"] = copy.deepcopy(dict(logical["timing"]))
         return _deep_cpu_detach(result)  # type: ignore[return-value]
 
-    def _train_micro_batches(self, micro_batches: Sequence[Signals]) -> tuple[Metrics, Metrics]:
+    def _train_micro_batches(self, micro_batches: Sequence[Signals], *, gradient_observer=None,
+                             probe_only: bool = False) -> tuple[Metrics, Metrics]:
         with self._bounded_sdpa_context():
-            return self._train_micro_batches_impl(micro_batches)
+            return self._train_micro_batches_impl(micro_batches, gradient_observer=gradient_observer,
+                                                 probe_only=probe_only)
 
-    def _train_micro_batches_impl(self, micro_batches: Sequence[Signals]) -> tuple[Metrics, Metrics]:
+    def _train_micro_batches_impl(self, micro_batches: Sequence[Signals], *, gradient_observer=None,
+                                  probe_only: bool = False) -> tuple[Metrics, Metrics]:
+        if probe_only and gradient_observer is None:
+            raise ValueError("A gradient-only pass requires an observer.")
         if not micro_batches:
             raise ValueError("A logical training batch must contain at least one micro-batch.")
         for batch in micro_batches:
@@ -2783,6 +2793,13 @@ class Learner:
         advance_step = global_valid_tokens != 0
         did_update = advance_step and (not token_aggregation or global_update_tokens > 0)
         raw_gradient = self._gradient_norm() if did_update else 0.0
+        if gradient_observer is not None:
+            gradient_observer(self, objective_sum, objective_weight)
+        if probe_only:
+            # No clipping, optimizer/scheduler update, plugin-state advance or
+            # adapter publication is allowed for a diagnostic objective.
+            self._zero_grad()
+            return {}, {"optimizer_steps": 0}
         if did_update:
             self._clip_gradients()
         clip_gradient = self._gradient_norm() if did_update else 0.0
