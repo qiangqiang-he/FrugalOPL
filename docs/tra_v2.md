@@ -4,7 +4,7 @@
 
 初始及每 **10 steps** 评估 **AMC23、AIME24 Avg@16**，每次请求最多64条回复。除Qwen2.5-Math外，均为 **8K训练回复 / 32K评估回复**，Actor总窗口40960、Learner序列上限16384，为prompt留位。Math保持 **4096总上下文（prompt＋回复）**。截断一律计错。
 
-共同超参为 `tra_v2_clip: 4`、`tra_v2_tau: 100`。三组Qwen3 Thinking、2507及两组DeepSeek的 **gain=1**；其余 **gain=5**。SwanLab Project为 **TRA_v2**，按模型分组。修改gain或位置编码的配置使用新run名称，从头启动。
+共同超参为 `tra_v2_clip: 4`、`tra_v2_tau: 100`。三组Qwen3 Thinking、2507、两组DeepSeek、Phi Reasoning及OLMo Think的 **gain=1**；其余 **gain=5**。SwanLab Project为 **TRA_v2**，按模型分组。修改gain或位置编码的配置使用新run名称，从头启动。
 
 OLMo两组使用官方原生 **YaRN：8192×8=65536、theta500000、sliding window4096**，保留官方attention scaling。Phi两组使用官方 **LongRoPE长分支**，保留128K位置归一化，Actor与Learner统一频率；不是YaRN。Qwen3、DeepSeek和Math保持各自普通RoPE。位置编码说明及检查范围见[验证记录](tra_v2_method.md#2026-12-05配置olmo原生yarnphi-longrope及15组八卡清单)。
 
@@ -18,8 +18,8 @@ OLMo两组使用官方原生 **YaRN：8192×8=65536、theta500000、sliding wind
 | [6](#6-qwen3-4b--no-thinking) | Qwen3-4B · No thinking | 5 | 回复8K | 回复32K | 普通RoPE |
 | [7](#7-qwen3-8b--no-thinking) | Qwen3-8B · No thinking | 5 | 回复8K | 回复32K | 普通RoPE |
 | [8](#8-phi-4-mini-instruct) | Phi-4-mini-instruct | 5 | 回复8K | 回复32K | LongRoPE |
-| [9](#9-phi-4-mini-reasoning) | Phi-4-mini-reasoning | 5 | 回复8K | 回复32K | LongRoPE |
-| [10](#10-olmo-3-7b-think) | Olmo-3-7B-Think | 5 | 回复8K | 回复32K | 官方原生YaRN |
+| [9](#9-phi-4-mini-reasoning) | Phi-4-mini-reasoning | 1 | 回复8K | 回复32K | LongRoPE |
+| [10](#10-olmo-3-7b-think) | Olmo-3-7B-Think | 1 | 回复8K | 回复32K | 官方原生YaRN |
 | [11](#11-olmo-3-7b-instruct) | Olmo-3-7B-Instruct | 5 | 回复8K | 回复32K | 官方原生YaRN |
 | [12](#12-deepseek-r1-distill-qwen-7b) | DeepSeek-R1-Distill-Qwen-7B | 1 | 回复8K | 回复32K | 普通RoPE |
 | [13](#13-deepseek-r1-distill-qwen-15b) | DeepSeek-R1-Distill-Qwen-1.5B | 1 | 回复8K | 回复32K | 普通RoPE |
@@ -106,7 +106,7 @@ bash scripts/start_train.sh configs/training/tra_v2/15_phi4_mini_instruct_200ste
 
 ## 9. Phi-4-mini-reasoning
 
-[配置文件](../configs/training/tra_v2/16_phi4_mini_reasoning_200steps_8GPU.yaml)。gain=5，8K/32K；LongRoPE统一长分支，LoRA使用融合投影层，保留模型自己的数学推理system与模板。
+[配置文件](../configs/training/tra_v2/16_phi4_mini_reasoning_200steps_8GPU.yaml)。gain=1，8K/32K；LongRoPE统一长分支，LoRA使用融合投影层，保留模型自己的数学推理system与模板。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Phi-4-mini-reasoning
@@ -115,7 +115,7 @@ bash scripts/start_train.sh configs/training/tra_v2/16_phi4_mini_reasoning_200st
 
 ## 10. Olmo-3-7B-Think
 
-[配置文件](../configs/training/tra_v2/14_olmo3_7b_think_200steps_8GPU.yaml)。gain=5，8K/32K；官方原生YaRN，使用Think自己的system与模板。
+[配置文件](../configs/training/tra_v2/14_olmo3_7b_think_200steps_8GPU.yaml)。gain=1，8K/32K；官方原生YaRN，使用Think自己的system与模板。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Olmo-3-7B-Think

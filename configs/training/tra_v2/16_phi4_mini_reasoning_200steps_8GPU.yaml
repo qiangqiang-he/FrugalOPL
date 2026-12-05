@@ -2,9 +2,11 @@ extends:
   - ../../common/tra_v2_8GPU.yaml
   - ../../models/phi4_mini_reasoning.yaml
 run:
-  name: TRA_v2_16_Phi-4-mini-reasoning_longrope_gain5_200steps_8gpus
+  name: TRA_v2_16_Phi-4-mini-reasoning_longrope_gain1_200steps_8gpus
   redis:
-    key_prefix: tra_v2_16_phi4_mini_reasoning_longrope_gain5
+    key_prefix: tra_v2_16_phi4_mini_reasoning_longrope_gain1
 learner:
   distributed:
     master_port: 30016
+algorithm:
+  tra_v2_gain: 1.0
