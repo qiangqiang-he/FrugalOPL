@@ -1,8 +1,8 @@
 {
-  "as_of_unix": 1796594378.621,
+  "as_of_unix": 1796598197.535,
   "total_questions": 29427,
-  "collected_questions": 26396,
-  "remaining_questions": 3031,
+  "collected_questions": 26658,
+  "remaining_questions": 2769,
   "aggregation": "Last observation per 30-minute bucket; first and latest retained.",
   "source": "https://swanlab.cn/@qhe/TRA_v2/runs/4isobto5",
   "temperature_change_unix": 1796570292.3255575,
@@ -134,6 +134,18 @@
     {
       "unix": 1796594378.621,
       "collected": 26396
+    },
+    {
+      "unix": 1796596178.062,
+      "collected": 26518
+    },
+    {
+      "unix": 1796597977.848,
+      "collected": 26642
+    },
+    {
+      "unix": 1796598197.535,
+      "collected": 26658
     }
   ],
   "completed_rounds": [
@@ -400,6 +412,62 @@
       "new_questions": 36,
       "new_per_1000_rollouts": 2.9344636452559505,
       "truncated_fraction": 0.024861428105640692
+    },
+    {
+      "round": 43,
+      "temperature": 1.5,
+      "generated": 12124,
+      "new_questions": 45,
+      "new_per_1000_rollouts": 3.71164632134609,
+      "truncated_fraction": 0.02466182777961069
+    },
+    {
+      "round": 44,
+      "temperature": 1.5,
+      "generated": 11944,
+      "new_questions": 41,
+      "new_per_1000_rollouts": 3.432685867381112,
+      "truncated_fraction": 0.026038178164768923
+    },
+    {
+      "round": 45,
+      "temperature": 1.5,
+      "generated": 11780,
+      "new_questions": 24,
+      "new_per_1000_rollouts": 2.037351443123939,
+      "truncated_fraction": 0.024193548387096774
+    },
+    {
+      "round": 46,
+      "temperature": 1.5,
+      "generated": 11684,
+      "new_questions": 45,
+      "new_per_1000_rollouts": 3.8514207463197536,
+      "truncated_fraction": 0.022252653200958577
+    },
+    {
+      "round": 47,
+      "temperature": 1.5,
+      "generated": 11504,
+      "new_questions": 44,
+      "new_per_1000_rollouts": 3.8247566063977745,
+      "truncated_fraction": 0.02347009735744089
+    },
+    {
+      "round": 48,
+      "temperature": 1.5,
+      "generated": 11328,
+      "new_questions": 29,
+      "new_per_1000_rollouts": 2.5600282485875705,
+      "truncated_fraction": 0.0256885593220339
+    },
+    {
+      "round": 49,
+      "temperature": 1.5,
+      "generated": 11212,
+      "new_questions": 31,
+      "new_per_1000_rollouts": 2.76489475561898,
+      "truncated_fraction": 0.02452729218694256
     }
   ]
 }
