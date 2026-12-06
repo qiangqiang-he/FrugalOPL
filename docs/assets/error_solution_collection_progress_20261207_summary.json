@@ -1,8 +1,8 @@
 {
-  "as_of_unix": 1796582394.124,
+  "as_of_unix": 1796585515.456,
   "total_questions": 29427,
-  "collected_questions": 25291,
-  "remaining_questions": 4136,
+  "collected_questions": 25633,
+  "remaining_questions": 3794,
   "aggregation": "Last observation per 30-minute bucket; first and latest retained.",
   "source": "https://swanlab.cn/@qhe/TRA_v2/runs/4isobto5",
   "temperature_change_unix": 1796570292.3255575,
@@ -108,8 +108,16 @@
       "collected": 25210
     },
     {
-      "unix": 1796582394.124,
-      "collected": 25291
+      "unix": 1796583597.158,
+      "collected": 25420
+    },
+    {
+      "unix": 1796585388.338,
+      "collected": 25624
+    },
+    {
+      "unix": 1796585515.456,
+      "collected": 25633
     }
   ],
   "completed_rounds": [
@@ -232,6 +240,38 @@
       "new_questions": 107,
       "new_per_1000_rollouts": 6.292637026581981,
       "truncated_fraction": 0.028757939308398026
+    },
+    {
+      "round": 25,
+      "temperature": 1.5,
+      "generated": 16576,
+      "new_questions": 96,
+      "new_per_1000_rollouts": 5.7915057915057915,
+      "truncated_fraction": 0.02787162162162162
+    },
+    {
+      "round": 26,
+      "temperature": 1.5,
+      "generated": 16192,
+      "new_questions": 87,
+      "new_per_1000_rollouts": 5.3730237154150196,
+      "truncated_fraction": 0.0268651185770751
+    },
+    {
+      "round": 27,
+      "temperature": 1.5,
+      "generated": 15844,
+      "new_questions": 82,
+      "new_per_1000_rollouts": 5.175460742236809,
+      "truncated_fraction": 0.029411764705882353
+    },
+    {
+      "round": 28,
+      "temperature": 1.5,
+      "generated": 15516,
+      "new_questions": 80,
+      "new_per_1000_rollouts": 5.155968032998196,
+      "truncated_fraction": 0.027777777777777776
     }
   ]
 }
