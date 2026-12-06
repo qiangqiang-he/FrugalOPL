@@ -52,11 +52,9 @@ def main() -> None:
     right.bar(numbers,heights,color=colors,width=.7)
     right.set(title='剩余题目的收集命中率',xlabel='采样轮次',ylabel='每 1,000 条回复新增题数',ylim=(0,29))
     stride=max(1,(len(numbers)+13)//14)
-    ticks=numbers[::stride]
-    for special in (14,numbers[-1] if numbers else None):
-        if special in numbers and special not in ticks:
-            ticks.append(special)
-    ticks.sort()
+    special_ticks={n for n in (14,numbers[-1] if numbers else None) if n in numbers}
+    ticks=sorted(special_ticks | {n for n in numbers[::stride]
+                                if all(abs(n-special)>=stride for special in special_ticks)})
     right.set_xticks(ticks,[str(n)+'*' if n==14 else str(n) for n in ticks],fontsize=9)
     right.grid(axis='y',alpha=.18)
     right.set_axisbelow(True)

@@ -1,8 +1,8 @@
 {
-  "as_of_unix": 1796590841.549,
+  "as_of_unix": 1796594378.621,
   "total_questions": 29427,
-  "collected_questions": 26131,
-  "remaining_questions": 3296,
+  "collected_questions": 26396,
+  "remaining_questions": 3031,
   "aggregation": "Last observation per 30-minute bucket; first and latest retained.",
   "source": "https://swanlab.cn/@qhe/TRA_v2/runs/4isobto5",
   "temperature_change_unix": 1796570292.3255575,
@@ -128,8 +128,12 @@
       "collected": 26131
     },
     {
-      "unix": 1796590841.549,
-      "collected": 26131
+      "unix": 1796592592.792,
+      "collected": 26273
+    },
+    {
+      "unix": 1796594378.621,
+      "collected": 26396
     }
   ],
   "completed_rounds": [
@@ -348,6 +352,54 @@
       "new_questions": 58,
       "new_per_1000_rollouts": 4.3231961836613,
       "truncated_fraction": 0.026460942158616576
+    },
+    {
+      "round": 37,
+      "temperature": 1.5,
+      "generated": 13184,
+      "new_questions": 57,
+      "new_per_1000_rollouts": 4.323422330097087,
+      "truncated_fraction": 0.02624393203883495
+    },
+    {
+      "round": 38,
+      "temperature": 1.5,
+      "generated": 12956,
+      "new_questions": 51,
+      "new_per_1000_rollouts": 3.9364001234949058,
+      "truncated_fraction": 0.02539364001234949
+    },
+    {
+      "round": 39,
+      "temperature": 1.5,
+      "generated": 12752,
+      "new_questions": 38,
+      "new_per_1000_rollouts": 2.9799247176913424,
+      "truncated_fraction": 0.025250941028858217
+    },
+    {
+      "round": 40,
+      "temperature": 1.5,
+      "generated": 12600,
+      "new_questions": 37,
+      "new_per_1000_rollouts": 2.9365079365079363,
+      "truncated_fraction": 0.02484126984126984
+    },
+    {
+      "round": 41,
+      "temperature": 1.5,
+      "generated": 12452,
+      "new_questions": 46,
+      "new_per_1000_rollouts": 3.6941856729842595,
+      "truncated_fraction": 0.024975907484741405
+    },
+    {
+      "round": 42,
+      "temperature": 1.5,
+      "generated": 12268,
+      "new_questions": 36,
+      "new_per_1000_rollouts": 2.9344636452559505,
+      "truncated_fraction": 0.024861428105640692
     }
   ]
 }
