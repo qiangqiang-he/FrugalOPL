@@ -58,6 +58,67 @@ def samples_per_question(remaining, config):
                else config['rollouts_per_question'])
 
 
+def _grading_worker(connection):
+    """Keep symbolic grading outside the collection controller process."""
+    connection.send('ready')
+    try:
+        while True:
+            request = connection.recv()
+            if request is None:
+                break
+            connection.send(candidate_status(*request))
+    except EOFError:
+        pass
+    finally:
+        connection.close()
+
+
+class CandidateGrader:
+    """Kill and replace a hung verifier; never label its timeout as wrong."""
+    def __init__(self, timeout_seconds=5.0, *, _worker_target=_grading_worker):
+        self.timeout = float(timeout_seconds)
+        if not 0 < self.timeout < float('inf'):
+            raise ValueError('Verification timeout must be positive and finite.')
+        self.context = mp.get_context('spawn')
+        self.target = _worker_target
+        self.worker = None
+        self.connection = None
+
+    def _start(self):
+        self.connection, child = self.context.Pipe()
+        self.worker = self.context.Process(target=self.target, args=(child,), daemon=True)
+        self.worker.start()
+        child.close()
+        if not self.connection.poll(30) or self.connection.recv() != 'ready':
+            self.close()
+            raise RuntimeError('Isolated answer verifier did not initialize.')
+
+    def __call__(self, *request):
+        if self.worker is None:
+            self._start()
+        try:
+            self.connection.send(request)
+            if self.connection.poll(self.timeout):
+                return self.connection.recv()
+        except (EOFError, BrokenPipeError, ConnectionError):
+            pass
+        # SIGALRM can fire in a GC callback and be ignored by Python. An
+        # external process deadline remains enforceable in that case.
+        self.close()
+        return 'unverifiable'
+
+    def close(self):
+        if self.worker is not None:
+            if self.worker.is_alive():
+                self.worker.kill()
+            self.worker.join(timeout=5)
+            self.worker.close()
+            self.worker = None
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+
 class CollectionStore:
     def __init__(self, directory, records, manifest):
         self.directory = Path(directory)
@@ -99,7 +160,7 @@ class CollectionStore:
         return [r[0] for r in self.db.execute('SELECT id FROM questions WHERE solution IS NULL AND last_round<? ORDER BY id',
                 (self.round,)) if r[0] not in busy]
 
-    def complete_batch(self, task, trajectory, gpu):
+    def complete_batch(self, task, trajectory, gpu, *, grader=candidate_status):
         responses = trajectory['responses']
         lengths = [len(ids) for ids in trajectory['response_ids']]
         truncated = list(map(bool, trajectory['response_truncated']))
@@ -115,7 +176,7 @@ class CollectionStore:
             if q != pair[0]:
                 raise ValueError('Collection reply IDs are misaligned.')
             identity = task['ids'][q]
-            status = candidate_status(text, cut, length, str(self.records[identity]['answer']), cap)
+            status = grader(text, cut, length, str(self.records[identity]['answer']), cap)
             counts[status] += 1
             if status == 'wrong' and identity not in accepted:
                 accepted[identity] = (text, task['round'], pair[1], length,
@@ -233,11 +294,20 @@ def run_error_solution_collection(config, *, config_path=None):
     if config['run'].get('swanlab',{}).get('enabled',False):
         import swanlab
         settings = config['run']['swanlab']
+        identity_path = directory / 'swanlab_run.json'
+        resume = {}
+        if identity_path.exists():
+            identity = json.loads(identity_path.read_text())
+            if identity['project'] != settings['project'] or identity['workspace'] != settings.get('workspace'):
+                raise ValueError('Collection SwanLab destination changed on resume.')
+            resume = dict(id=identity['run_id'], resume='must')
         cloud = init_public_run(swanlab, config=config, project=settings['project'],
-                    workspace=settings.get('workspace'), name=config['run']['name'], group=config['run']['group'])
+                    workspace=settings.get('workspace'), name=config['run']['name'], group=config['run']['group'], **resume)
+        atomic_json(identity_path, dict(run_id=cloud.id, project=settings['project'], workspace=settings.get('workspace')))
     for worker in workers:
         worker.start()
     forced = True
+    grader = CandidateGrader(cfg.get('verification_timeout_seconds', 5))
     busy, inflight = set(), {}
     next_id = store.db.execute('SELECT COALESCE(MAX(id),0)+1 FROM batches').fetchone()[0]
     last_export = time.monotonic()
@@ -277,7 +347,7 @@ def run_error_solution_collection(config, *, config_path=None):
                 continue
             message = _worker_message_or_raise(results, workers)
             task = inflight.pop(message['task_id'])
-            counts, accepted = store.complete_batch(task, message['actor_result']['traj'], message['gpu_id'])
+            counts, accepted = store.complete_batch(task, message['actor_result']['traj'], message['gpu_id'], grader=grader)
             busy.difference_update(task['ids'])
             progress = store.progress()
             progress['elapsed_seconds'] = round(time.monotonic()-started,1)
@@ -302,7 +372,7 @@ def run_error_solution_collection(config, *, config_path=None):
         if hashlib.sha256(source.read_bytes()).hexdigest() != manifest['source_sha256']:
             raise RuntimeError('Input dataset changed during collection.')
         for count,(i,text,tokens) in enumerate(store.db.execute('SELECT id,solution,tokens FROM questions ORDER BY id'),1):
-            if candidate_status(text,False,tokens,
+            if grader(text,False,tokens,
                                 str(records[i]['answer']),2048) != 'wrong':
                 raise RuntimeError(f'Final error_solution audit failed at record {i}.')
             if count % 1000 == 0:
@@ -316,6 +386,7 @@ def run_error_solution_collection(config, *, config_path=None):
             cloud.finish()
         return progress
     finally:
+        grader.close()
         _stop_workers(workers, tasks, force=forced)
         store.progress()
         store.export(destination)
