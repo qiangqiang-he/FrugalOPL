@@ -221,13 +221,30 @@ class CollectionStore:
             raise ValueError('Collection trajectories are incomplete.')
         counts = dict(correct=0, truncated=0, invalid_format=0, wrong=0, unverifiable=0)
         accepted = {}
+        verdicts = {}
+        self.verification_cache_hits = 0
+        self.verification_cache_unverifiable_hits = 0
         cap = self.manifest['sampling']['max_response_length']
         from engine.evaluation_replies import reply_seed
         for text, length, cut, q, pair in zip(responses, lengths, truncated, indices, pairs):
             if q != pair[0]:
                 raise ValueError('Collection reply IDs are misaligned.')
             identity = task['ids'][q]
-            status = grader(text, cut, length, str(self.records[identity]['answer']), cap)
+            answer = str(self.records[identity]['answer'])
+            prediction, valid = extract_final_answer(text)
+            # The verifier compares the final boxed payload with the gold.
+            # Never reuse a verdict for a truncated/empty/malformed response.
+            key = (prediction, answer) if not cut and 0 < length <= cap and valid else None
+            if key is not None and key in verdicts:
+                status = verdicts[key]
+                self.verification_cache_hits += 1
+                self.verification_cache_unverifiable_hits += status == 'unverifiable'
+            else:
+                status = grader(text, cut, length, answer, cap)
+                if key is not None:
+                    # Uncertain comparisons stay uncertain, including timeouts.
+                    # The cache is discarded before the next batch/retry.
+                    verdicts[key] = status
             counts[status] += 1
             if status == 'wrong' and identity not in accepted:
                 accepted[identity] = (text, task['round'], pair[1], length,
@@ -427,6 +444,8 @@ def run_error_solution_collection(config, *, config_path=None):
             progress['samples_per_question'] = task['n']
             progress['sampling_temperature'] = generation['temperature']
             progress['verification_seconds'] = round(verification_seconds,3)
+            progress['verification_cache_hits'] = store.verification_cache_hits
+            progress['verification_cache_unverifiable_hits'] = store.verification_cache_unverifiable_hits
             progress['inflight_batches'] = len(inflight)
             progress['task_id'] = task['task_id']
             progress['actor_gpu'] = message['gpu_id']
