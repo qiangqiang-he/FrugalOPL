@@ -1,6 +1,6 @@
 # TRA_v2 算法与验证记录
 
-2026-12-05当前配置：15组八卡实验；OLMo恢复官方原生YaRN，新增OLMo Think及Phi两组LongRoPE配置，指定的八组gain为1，包含清单第9项Phi Reasoning与第10项OLMo Think；OLMo Instruct按追加要求设为gain20，其余六组gain5。按用户要求已停止双卡完整评估，本轮交付不以新的GPU测试或完整AIME结果为前提。当前设置、优先级及CPU检查见文末；前文旧gain和位置编码设置均为历史记录。
+2026-12-06当前配置：15组八卡实验；OLMo恢复官方原生YaRN，新增OLMo Think及Phi两组LongRoPE配置。指定的八组gain为1，包含清单第9项Phi Reasoning与第10项OLMo Think；三组Qwen3 No thinking（清单5、6、7）与OLMo Instruct的gain为20；Phi Instruct与两组Math的gain为5。按用户要求已停止双卡完整评估，本轮交付不以新的GPU测试或完整AIME结果为前提。当前设置、优先级及CPU检查见文末；前文旧gain和位置编码设置均为历史记录。
 
 逐层修正：OLMo Instruct/Think当前通过 `olmo3_full_attention_yarn: true` 让HF训练与vLLM一样，仅8个Full层用YaRN、24个Sliding层用普通RoPE。此前仅核对独立rotary模块的cos/sin差为0，不能证明逐层训推一致；原“完全一致”结论检查不充分。修复及逐层验证见文末，使用新的 `full_only_yarn` run名称。
 
@@ -51,10 +51,10 @@ $$
 | YAML 参数 | 含义 | 默认值 |
 |---|---|---:|
 | `algorithm.tra_v2_clip` | 直接裁剪 log 概率差的绝对值 $C$，不是 $\log C$ | 4 |
-| `algorithm.tra_v2_gain` | 对数推进强度 $A$ | 5（指定配置覆盖为1；OLMo Instruct为20，见启动清单） |
+| `algorithm.tra_v2_gain` | 对数推进强度 $A$ | 公共默认5；指定配置覆盖为1，三组Qwen3 No thinking与OLMo Instruct为20，见启动清单 |
 | `algorithm.tra_v2_tau` | 时间尺度 $\tau$ | 100 |
 
-**当前15组八卡配置中，八组 $A=1$，OLMo Instruct为 $A=20$，其余六组 $A=5$，逐组取值见[启动清单](tra_v2.md)。下文早期gain20或DeepSeek gain3结果属于历史验证。** $t$ 是已执行的逻辑优化步：第1步使用 $A\ln(1+1/\tau)$，第200步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和Thinking模式；评估不会推进时钟。旧实验7的gain修改通过留档的一次性恢复状态迁移执行；常规恢复仍拒绝超参不匹配。
+**当前15组八卡配置中，八组 $A=1$，四组 $A=20$（三组Qwen3 No thinking及OLMo Instruct），三组 $A=5$（Phi Instruct及两组Math），逐组取值见[启动清单](tra_v2.md)。下文早期gain设置属于历史验证。** $t$ 是已执行的逻辑优化步：第1步使用 $A\ln(1+1/\tau)$，第200步使用 $A\ln(1+200/\tau)$。恢复训练接续原步数，并核对超参和Thinking模式；评估不会推进时钟。旧实验7的gain修改通过留档的一次性恢复状态迁移执行；常规恢复仍拒绝超参不匹配。
 
 三个参数均为正有限数。可在任一编号配置的 `algorithm` 下分别覆盖 `tra_v2_clip`、`tra_v2_gain`、`tra_v2_tau`；共同默认值位于 `configs/common/tra_v2_8GPU.yaml`。
 
@@ -213,7 +213,7 @@ Math边界为3968-token输入加128-token回复，总计4096；四条回复均�
 
 ## 2026-12-05配置：OLMo原生YaRN、Phi LongRoPE及15组八卡清单
 
-本节是当前设置，替代前文“全部停用YaRN”等历史配置。完整15组表格和每组命令见[八卡启动清单](tra_v2.md)。三组Qwen3 Thinking（配置4、5、6）、Qwen3-4B-Instruct-2507（配置10）、DeepSeek两组（配置11、12）、OLMo Think（配置14）及Phi Reasoning（配置16）的gain均为1；OLMo Instruct（配置13）的gain按用户追加要求由5改为20；三组Qwen3 No thinking基座、Phi Instruct与Math两组保持5。清单第9、10项此前已由5降为1，各次修改均同步更新运行名称和Redis前缀；OLMo两组逐层修正后使用新的 `full_only_yarn_gain20` / `full_only_yarn_gain1` run。
+本节的位置编码设置继续沿用，gain以2026-12-06更新为准。完整15组表格和每组命令见[八卡启动清单](tra_v2.md)。三组Qwen3 Thinking（配置4、5、6）、Qwen3-4B-Instruct-2507（配置10）、DeepSeek两组（配置11、12）、OLMo Think（配置14）及Phi Reasoning（配置16）的gain均为1；三组Qwen3 No thinking基座（配置1、2、3）与OLMo Instruct（配置13）的gain为20；Phi Instruct与Math两组保持5。清单第9、10项此前已由5降为1，各次修改均同步更新运行名称和Redis前缀；OLMo两组逐层修正后使用新的 `full_only_yarn_gain20` / `full_only_yarn_gain1` run。
 
 优先级为：Qwen3三组Thinking → 2507 → Qwen3三组No thinking → Phi Instruct → Phi Reasoning → OLMo Think → OLMo Instruct → DeepSeek 7B/1.5B → Math 7B/1.5B。配置文件编号保留历史编号，新模型依次为14（OLMo Think）、15（Phi Instruct）、16（Phi Reasoning），与优先级编号分开。
 

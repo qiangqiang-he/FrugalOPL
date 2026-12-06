@@ -4,7 +4,7 @@
 
 初始及每 **10 steps** 评估 **AMC23、AIME24 Avg@16**，每次请求最多64条回复。除Qwen2.5-Math外，均为 **8K训练回复 / 32K评估回复**，Actor总窗口40960、Learner序列上限16384，为prompt留位。Math保持 **4096总上下文（prompt＋回复）**。截断一律计错。
 
-共同超参为 `tra_v2_clip: 4`、`tra_v2_tau: 100`。三组Qwen3 Thinking、2507、两组DeepSeek、Phi Reasoning及OLMo Think的 **gain=1**；**OLMo Instruct的gain=20**；其余 **gain=5**。SwanLab Project为 **TRA_v2**，按模型分组。修改gain或位置编码的配置使用新run名称，从头启动。
+共同超参为 `tra_v2_clip: 4`、`tra_v2_tau: 100`。三组Qwen3 Thinking、2507、两组DeepSeek、Phi Reasoning及OLMo Think的 **gain=1**；**三组Qwen3 No thinking（清单5、6、7）和OLMo Instruct的gain=20**；Phi Instruct与两组Math的 **gain=5**。SwanLab Project为 **TRA_v2**，按模型分组。修改gain或位置编码的配置使用新run名称，从头启动。
 
 OLMo两组使用官方原生 **YaRN：8192×8=65536、theta500000、sliding window4096**，**仅第4、8、…、32层Full Attention使用YaRN及其attention scaling，其余24个Sliding层使用普通RoPE**。共享配置开启 `olmo3_full_attention_yarn: true`，HF Learner与vLLM Actor/评测按层对齐。Phi两组使用官方 **LongRoPE长分支**，保留128K位置归一化；不是YaRN。Qwen3、DeepSeek和Math保持各自普通RoPE。位置编码说明及检查范围见[验证记录](tra_v2_method.md#2026-12-05配置olmo原生yarnphi-longrope及15组八卡清单)。
 
@@ -14,9 +14,9 @@ OLMo两组使用官方原生 **YaRN：8192×8=65536、theta500000、sliding wind
 | [2](#2-qwen3-4b--thinking) | Qwen3-4B · Thinking | 1 | 回复8K | 回复32K | 普通RoPE |
 | [3](#3-qwen3-8b--thinking) | Qwen3-8B · Thinking | 1 | 回复8K | 回复32K | 普通RoPE |
 | [4](#4-qwen3-4b-instruct-2507--no-thinking) | Qwen3-4B-Instruct-2507 · No thinking | 1 | 回复8K | 回复32K | 普通RoPE |
-| [5](#5-qwen3-17b--no-thinking) | Qwen3-1.7B · No thinking | 5 | 回复8K | 回复32K | 普通RoPE |
-| [6](#6-qwen3-4b--no-thinking) | Qwen3-4B · No thinking | 5 | 回复8K | 回复32K | 普通RoPE |
-| [7](#7-qwen3-8b--no-thinking) | Qwen3-8B · No thinking | 5 | 回复8K | 回复32K | 普通RoPE |
+| [5](#5-qwen3-17b--no-thinking) | Qwen3-1.7B · No thinking | 20 | 回复8K | 回复32K | 普通RoPE |
+| [6](#6-qwen3-4b--no-thinking) | Qwen3-4B · No thinking | 20 | 回复8K | 回复32K | 普通RoPE |
+| [7](#7-qwen3-8b--no-thinking) | Qwen3-8B · No thinking | 20 | 回复8K | 回复32K | 普通RoPE |
 | [8](#8-phi-4-mini-instruct) | Phi-4-mini-instruct | 5 | 回复8K | 回复32K | LongRoPE |
 | [9](#9-phi-4-mini-reasoning) | Phi-4-mini-reasoning | 1 | 回复8K | 回复32K | LongRoPE |
 | [10](#10-olmo-3-7b-think) | Olmo-3-7B-Think | 1 | 回复8K | 回复32K | YaRN仅Full层 |
@@ -70,7 +70,7 @@ bash scripts/start_train.sh configs/training/tra_v2/10_qwen3_4b_instruct_2507_no
 
 ## 5. Qwen3-1.7B · No thinking
 
-[配置文件](../configs/training/tra_v2/01_qwen3_1p7b_no_thinking_200steps_8GPU.yaml)。gain=5，8K/32K。
+[配置文件](../configs/training/tra_v2/01_qwen3_1p7b_no_thinking_200steps_8GPU.yaml)。gain=20，8K/32K；运行名称和Redis前缀为新的 `native_gain20`。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-1.7B
@@ -79,7 +79,7 @@ bash scripts/start_train.sh configs/training/tra_v2/01_qwen3_1p7b_no_thinking_20
 
 ## 6. Qwen3-4B · No thinking
 
-[配置文件](../configs/training/tra_v2/02_qwen3_4b_no_thinking_200steps_8GPU.yaml)。gain=5，8K/32K。
+[配置文件](../configs/training/tra_v2/02_qwen3_4b_no_thinking_200steps_8GPU.yaml)。gain=20，8K/32K；运行名称和Redis前缀为新的 `native_gain20`。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-4B
@@ -88,7 +88,7 @@ bash scripts/start_train.sh configs/training/tra_v2/02_qwen3_4b_no_thinking_200s
 
 ## 7. Qwen3-8B · No thinking
 
-[配置文件](../configs/training/tra_v2/03_qwen3_8b_no_thinking_200steps_8GPU.yaml)。gain=5，8K/32K。
+[配置文件](../configs/training/tra_v2/03_qwen3_8b_no_thinking_200steps_8GPU.yaml)。gain=20，8K/32K；运行名称和Redis前缀为新的 `native_gain20`。
 
 ```bash
 export FRUGALOPL_MODEL_PATH=/your/existing/models/Qwen3-8B
