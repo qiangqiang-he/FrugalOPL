@@ -48,6 +48,8 @@ collection:
   input_path: data/openthoughts_math30k.json
   output_path: data/openthoughts_math30k_error_solution_qwen3_1p7b_nt_2048.json
   rollouts_per_question: 1
+  escalate_after_collected: 16000
+  escalated_rollouts_per_question: 4
   tail_threshold: 1000
   tail_rollouts_per_question: 8
   export_interval_seconds: 600

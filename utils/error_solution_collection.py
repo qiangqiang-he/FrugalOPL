@@ -53,9 +53,16 @@ def candidate_status(text, truncated, length, answer, cap):
     return 'correct' if correct else 'wrong'
 
 
-def samples_per_question(remaining, config):
-    return int(config['tail_rollouts_per_question'] if remaining < int(config['tail_threshold'])
-               else config['rollouts_per_question'])
+def samples_per_question(remaining, config, total_questions=None):
+    if remaining < int(config['tail_threshold']):
+        return int(config['tail_rollouts_per_question'])
+    threshold = config.get('escalate_after_collected')
+    if threshold is not None:
+        if total_questions is None:
+            raise ValueError('Collected-question scheduling requires the total question count.')
+        if total_questions - remaining >= int(threshold):
+            return int(config['escalated_rollouts_per_question'])
+    return int(config['rollouts_per_question'])
 
 
 def _grading_worker(connection):
@@ -127,8 +134,23 @@ class CollectionStore:
         self.manifest = manifest
         path = self.directory / 'manifest.json'
         if path.exists():
-            if json.loads(path.read_text()) != manifest:
-                raise ValueError('Collection input/model/sampling changed; use a new output directory.')
+            previous = json.loads(path.read_text())
+            if previous != manifest:
+                legacy = copy.deepcopy(manifest)
+                added = ('escalate_after_collected', 'escalated_rollouts_per_question')
+                protocol = legacy.get('protocol', {})
+                if (not all(key in protocol for key in added)
+                        or any(key in previous.get('protocol', {}) for key in added)):
+                    raise ValueError('Collection input/model/sampling changed; use a new output directory.')
+                for key in added:
+                    protocol.pop(key)
+                if previous != legacy:
+                    raise ValueError('Collection input/model/sampling changed; use a new output directory.')
+                # A newly authorized reply-count stage can extend a live
+                # collection; source/model/prompt/seed fingerprints stay exact.
+                atomic_json(self.directory/'protocol_upgrade.json', dict(
+                    previous=previous['protocol'], current=manifest['protocol'], time_unix=time.time()))
+                atomic_json(path, manifest)
         else:
             atomic_json(path, manifest)
         self.db = sqlite3.connect(self.directory / 'state.sqlite3')
@@ -254,6 +276,12 @@ def run_error_solution_collection(config, *, config_path=None):
         # Small thresholds for protocol validation remain explicit test configuration only.
         if '/tests/configs/' not in str(config_path).replace('\\','/'):
             raise ValueError('Formal collection requires 1/8 replies and the 1000-question threshold.')
+    escalation = ('escalate_after_collected', 'escalated_rollouts_per_question')
+    if any(key in cfg for key in escalation):
+        if not all(type(cfg.get(key)) is int and cfg[key] > 0 for key in escalation):
+            raise ValueError('Reply-count escalation requires a positive collected threshold and reply count.')
+        if batch_cap % cfg['escalated_rollouts_per_question']:
+            raise ValueError('Escalated reply count must divide the per-GPU rollout cap.')
     source = Path(cfg['input_path']).resolve()
     source_bytes = source.read_bytes()
     records = json.loads(source_bytes)
@@ -280,6 +308,7 @@ def run_error_solution_collection(config, *, config_path=None):
         model=config['run']['policy']['model_name_or_path'], adapter_sha256=adapter_sha,
         sampling=generation, prompt_template=template, enable_thinking=False,
         protocol={key:cfg[key] for key in ('rollouts_per_question','tail_threshold','tail_rollouts_per_question')})
+    manifest['protocol'].update({key:cfg[key] for key in escalation if key in cfg})
     directory = Path(config['run']['output_dir']).resolve()
     store = CollectionStore(directory, records, manifest)
     destination = Path(cfg['output_path']).resolve()
@@ -327,7 +356,7 @@ def run_error_solution_collection(config, *, config_path=None):
                 available = store.available(busy)
                 if not available:
                     break
-                n = samples_per_question(store.remaining(), cfg)
+                n = samples_per_question(store.remaining(), cfg, len(records))
                 ids = available[:batch_cap // n]
                 task = dict(task_id=next_id, ids=ids, round=store.round, n=n,
                     records=[{'question':records[i]['question'], 'answer':''} for i in ids], prompt_alias='evaluation',
