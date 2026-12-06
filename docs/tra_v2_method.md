@@ -280,3 +280,15 @@ Learner与独立Teacher本来就通过 `policy_model_factory` 加载模型；LoR
 本机记录在 `tests/outputs/olmo_layerwise_fix_20261205/cpu.json`，服务器记录在同名路径。本轮未启动GPU引擎或GPU训练，没有重新评估AIME准确率；逐层位置编码一致不表示不同推理后端的完整模型logits必然逐位相同。H800八卡峰值、吞吐及完整8K训练仍未由本轮测试覆盖。
 
 OLMo Instruct保持gain20、Think保持gain1；均继续训练回复8K、评估回复32K。运行名称及Redis前缀改为 `full_only_yarn_gain20` / `full_only_yarn_gain1`，以区分旧的全层YaRN Learner结果。部署时须同时更新源码和配置，再用启动清单中的相应命令从头启动；原有进程不会自动载入修复，也不将旧的优化器状态作为本次修复后的精确续训状态。
+
+### 2026-12-06：OLMo-3-7B-Think独立复核
+
+本次单独使用Think的官方config、权重索引及chat_template.jinja元数据快照作为输入，重新执行验证，没有把Instruct的测试结果直接视为Think已通过。Think的32层排列为三层Sliding加一层Full，完整模型LoRA目标为224组投影、rank64参数159,907,840；正式配置为gain1、Thinking=true、训练回复8K、评估回复32K，逐层修复开关已启用。
+
+模板核对确认Think原生会在生成前缀末尾预填 `<|im_start|>assistant\n<think>`，使用自己的system；项目保留该前缀，没有借用Instruct的裸assistant前缀，也没有添加Qwen式空think关闭段。
+
+本机WSL及服务器CPU检查均通过：从Think元数据缩小通道构造32层微型模型，保留实际128维head、原生YaRN参数和完整层类型，经正式factory加载，确认8个Full层使用YaRN、24个Sliding层使用普通RoPE。服务器已安装的vLLM逐层构造器（仅GPU权重分配、attention后端和TP接口使用CPU替身）与修复后的HF在32层、FP32/BF16采样位置上的cos/sin最大差为0。正式BF16加载前向、独立参考logits、三种梯度检查点模式、两步LoRA更新、基础权重冻结、固定初始学生输出和adapter重载均通过；各模式224个LoRA B均非零。
+
+Think复核未发现需要追加修改的生产代码或配置。原始CPU记录保留各执行机器的 `tests/outputs/olmo_think_layerwise_audit_20261206/cpu.json`，验证脚本位于tests中，不提交GitHub。本轮未加载真实7B权重做GPU训练或完整评测；旧进程仍需要更新源码和配置后重启，才会采用full_only_yarn修复。
+
+SwanLab API复核：旧Think八卡run i62bybez（名称含native_yarn_gain5）已为ABORTED；截至本次核对，未发现新的Think full_only_yarn运行记录。本轮没有启动新的GPU任务。
