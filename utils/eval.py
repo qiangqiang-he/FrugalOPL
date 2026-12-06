@@ -599,6 +599,9 @@ def _evaluation_worker(
                 raise TypeError("Evaluation worker prompt_alias must be a string or null.")
 
             try:
+                if config.get('collection', {}).get('enabled', False):
+                    print(f'COLLECTION_ACTOR_START gpu={gpu_id} task={task_id} '
+                          f'rollouts={len(task["reply_plan"]["pairs"])}',flush=True)
                 actor_result = _call_actor_evaluation_api(
                     actor,
                     [dict(record) for record in records],

@@ -18,6 +18,8 @@
 
 每次每卡提交 **256条rollout**，两张卡并行。每题1条时每卡一次256题，每题4条时每卡一次64题，尾段每题8条时每卡一次32题。轮末不足一批时只处理剩余题目，不重复已完成题凑批。
 
+采样器为每个Actor预取一个后续批次。Actor仍逐批生成，每次每卡256条；Controller判分时，Actor可以开始已排队的下一批。此链路只做固定初始模型的数据收集。
+
 ## 1. 错误解答收集（双卡）
 
 配置：`configs/collection/qwen3_1p7b_error_solution_2GPU.yaml`。
@@ -42,5 +44,43 @@ bash scripts/start_eval.sh configs/collection/qwen3_1p7b_error_solution_2GPU.yam
 - 全量29,427题提示词预检通过，最长1771 tokens，与2048-token回复之和低于8192上下文上限。
 - 正式收集已在远端tmux会话`error-solution-collect-20261206`启动。全量收集尚未完成，不能将上述64题验证结果视为全量覆盖率。
 - 首轮收集8,260题；第二轮新增3,464题，累计11,724题。第三轮在累计12,616题时遇到符号判分卡住，加入独立进程超时保护后已从断点恢复。恢复验证确认原12,616条解答及其采样次数全部保持不变，后续批次已正常推进。
+
+## 2. temperature=1.5 有界试跑
+
+用户授权仅对未收集成功的题试跑temperature=1.5，最大回复2048、No thinking、每题4条、每卡256条保持当前协议。16个新批次完成后自动停止本次试跑，约4096条回复、1024次逐题采样。
+
+```bash
+FRUGALOPL_SWANLAB_ENV_FILE=/root/.config/frugalopl/swanlab.env \
+bash scripts/start_eval.sh configs/collection/qwen3_1p7b_error_solution_temperature1p5_trial_2GPU.yaml
+```
+
+沿用同一SQLite数据与SwanLab run。恢复时先给历史记录补充temperature=1.0来源，再记录新温度；每个新增解答和批次均在数据库中保留temperature。原训练JSON的已有字段保持不变。试跑起点保存在`trial_temperature1p5_20261206.json`，重启不会重新增加16批预算，结束记录为`trial_temperature1p5_20261206_stop.json`。
+
+### 试跑结果（2026-12-06）
+
+| 配置 | 回复数 | 新收集题数 | 每千条回复新增题数 | 截断率 | 无最终答案比例 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| temperature=1.0，前一整轮（第13轮） | 27,536 | 251 | 9.1 | 6.62% | 0.01% |
+| temperature=1.5，16批试跑 | 4,096 | 117 | 28.6 | 6.59% | 2.93% |
+
+试跑含Actor启动耗时318.6秒，约每分钟新增22.0题。117条新增解答全部重新判分通过；原22,800条已接受解答及采样次数保持不变。初始LoRA、CUDA Graph、每卡256条以及2048-token回复上限均在双卡真实运行中保持。预取已观察到Actor在Controller判分期间开始下一批。
+
+这些题目与前一轮不同，且调度同时增加预取，因此不能把差异当成温度的严格因果对照。温度1.5下缺少最终答案的回复更多，仍全部丢弃。根据当前效率改善，沿用1.5继续收集未完成题；试跑结束时累计22,917题，仍缺6,510题，数据集尚未完成。
+
+## 3. 验证后继续temperature=1.5
+
+```bash
+FRUGALOPL_SWANLAB_ENV_FILE=/root/.config/frugalopl/swanlab.env \
+bash scripts/start_eval.sh configs/collection/qwen3_1p7b_error_solution_temperature1p5_continue_2GPU.yaml
+```
+
+## 4. 恢复temperature=1.0
+
+```bash
+FRUGALOPL_SWANLAB_ENV_FILE=/root/.config/frugalopl/swanlab.env \
+bash scripts/start_eval.sh configs/collection/qwen3_1p7b_error_solution_temperature1p0_resume_2GPU.yaml
+```
+
+使用显式允许温度变更的恢复配置，数据库仍分别记录各条解答的实际生成温度。输入、模型、提示词、seed及其他采样参数变更仍会触发指纹检查。
 
 此次仅做数据准备；用户后续实验限定Qwen3-8B No thinking、训练回复4K、评估回复32K、100 steps，具体训练配置另行准备。

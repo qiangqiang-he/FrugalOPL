@@ -1,0 +1,9 @@
+extends: qwen3_1p7b_error_solution_2GPU.yaml
+actor:
+  evaluation:
+    generation:
+      temperature: 1.5
+collection:
+  allow_temperature_change_on_resume: true
+  trial_id: temperature1p5_20261206
+  trial_batches: 16

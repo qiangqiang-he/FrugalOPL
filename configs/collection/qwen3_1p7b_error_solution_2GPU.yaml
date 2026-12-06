@@ -53,3 +53,4 @@ collection:
   tail_threshold: 1000
   tail_rollouts_per_question: 8
   export_interval_seconds: 600
+  prefetch_batches_per_worker: 2

@@ -65,6 +65,28 @@ def samples_per_question(remaining, config, total_questions=None):
     return int(config['rollouts_per_question'])
 
 
+def trial_budget(config, store):
+    """Persist a bounded trial's starting point across process restarts."""
+    count = config.get('trial_batches')
+    if count is None:
+        return config.get('max_batches'), 'validation_stop.json'
+    if type(count) is not int or count < 1 or config.get('max_batches') is not None:
+        raise ValueError('trial_batches must be positive and cannot combine with max_batches.')
+    name = config.get('trial_id', 'temperature_trial')
+    if not isinstance(name,str) or not name or not all(c.isalnum() or c in '_-' for c in name):
+        raise ValueError('trial_id must be a simple label.')
+    path = store.directory / f'trial_{name}.json'
+    temperature = store.manifest['sampling'].get('temperature',1.0)
+    if path.exists():
+        baseline = json.loads(path.read_text())
+        if baseline['requested_batches'] != count or baseline['temperature'] != temperature:
+            raise ValueError('Trial settings changed; use a new trial_id.')
+    else:
+        baseline = dict(requested_batches=count, temperature=temperature, before=store.progress())
+        atomic_json(path, baseline)
+    return baseline['before']['completed_batches'] + count, f'trial_{name}_stop.json'
+
+
 def _grading_worker(connection):
     """Keep symbolic grading outside the collection controller process."""
     connection.send('ready')
@@ -127,32 +149,24 @@ class CandidateGrader:
 
 
 class CollectionStore:
-    def __init__(self, directory, records, manifest):
+    def __init__(self, directory, records, manifest, *, allow_temperature_change=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.records = records
         self.manifest = manifest
         path = self.directory / 'manifest.json'
-        if path.exists():
-            previous = json.loads(path.read_text())
-            if previous != manifest:
-                legacy = copy.deepcopy(manifest)
-                added = ('escalate_after_collected', 'escalated_rollouts_per_question')
-                protocol = legacy.get('protocol', {})
-                if (not all(key in protocol for key in added)
-                        or any(key in previous.get('protocol', {}) for key in added)):
-                    raise ValueError('Collection input/model/sampling changed; use a new output directory.')
+        previous = json.loads(path.read_text()) if path.exists() else manifest
+        if previous != manifest:
+            legacy = copy.deepcopy(manifest)
+            added = ('escalate_after_collected', 'escalated_rollouts_per_question')
+            if (all(key in legacy.get('protocol', {}) for key in added)
+                    and not any(key in previous.get('protocol', {}) for key in added)):
                 for key in added:
-                    protocol.pop(key)
-                if previous != legacy:
-                    raise ValueError('Collection input/model/sampling changed; use a new output directory.')
-                # A newly authorized reply-count stage can extend a live
-                # collection; source/model/prompt/seed fingerprints stay exact.
-                atomic_json(self.directory/'protocol_upgrade.json', dict(
-                    previous=previous['protocol'], current=manifest['protocol'], time_unix=time.time()))
-                atomic_json(path, manifest)
-        else:
-            atomic_json(path, manifest)
+                    legacy['protocol'].pop(key)
+            if allow_temperature_change:
+                legacy['sampling']['temperature'] = previous['sampling']['temperature']
+            if previous != legacy:
+                raise ValueError('Collection input/model/sampling changed; use a new output directory.')
         self.db = sqlite3.connect(self.directory / 'state.sqlite3')
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
@@ -166,10 +180,25 @@ class CollectionStore:
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value INTEGER);
         ''')
         with self.db:
+            for table in ('questions', 'batches'):
+                columns = {row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
+                if 'temperature' not in columns:
+                    self.db.execute(f'ALTER TABLE {table} ADD COLUMN temperature REAL')
+                # Fill legacy provenance before publishing a changed manifest,
+                # so interrupted upgrades cannot relabel older accepted rows.
+                self.db.execute(f'UPDATE {table} SET temperature=? WHERE temperature IS NULL',
+                                (previous['sampling'].get('temperature', 1.0),))
             self.db.executemany('INSERT OR IGNORE INTO questions(id) VALUES (?)', [(i,) for i in range(len(records))])
             self.db.execute("INSERT OR IGNORE INTO metadata VALUES ('round',1)")
         if self.db.execute('SELECT COUNT(*) FROM questions').fetchone()[0] != len(records):
             raise ValueError('Collection question count changed.')
+        if previous != manifest:
+            upgrade = dict(previous=previous.get('protocol'), current=manifest.get('protocol'),
+                           previous_sampling=previous['sampling'], current_sampling=manifest['sampling'],
+                           time_unix=time.time())
+            name = 'sampling_upgrade.json' if allow_temperature_change else 'protocol_upgrade.json'
+            atomic_json(self.directory/name, upgrade)
+        atomic_json(path, manifest)
 
     @property
     def round(self):
@@ -208,11 +237,12 @@ class CollectionStore:
                 self.db.execute('UPDATE questions SET last_round=?, attempts=attempts+? WHERE id=? AND solution IS NULL',
                                 (task['round'], task['n'], identity))
                 if identity in accepted:
-                    self.db.execute('UPDATE questions SET solution=?,accepted_round=?,sample=?,tokens=?,seed=?,gpu=? WHERE id=? AND solution IS NULL',
-                                    (*accepted[identity], identity))
-            self.db.execute('INSERT INTO batches VALUES (?,?,?,?,?,?,?,?,?)',
+                    self.db.execute('UPDATE questions SET solution=?,accepted_round=?,sample=?,tokens=?,seed=?,gpu=?,temperature=? WHERE id=? AND solution IS NULL',
+                                    (*accepted[identity], self.manifest['sampling'].get('temperature',1.0), identity))
+            self.db.execute('INSERT INTO batches VALUES (?,?,?,?,?,?,?,?,?,?)',
                 (task['task_id'], task['round'], len(responses), len(accepted), counts['correct'],
-                 counts['truncated'], counts['invalid_format'], counts['wrong'], counts['unverifiable']))
+                 counts['truncated'], counts['invalid_format'], counts['wrong'], counts['unverifiable'],
+                 self.manifest['sampling'].get('temperature',1.0)))
         return counts, len(accepted)
 
     def progress(self):
@@ -272,6 +302,9 @@ def run_error_solution_collection(config, *, config_path=None):
     batch_cap = int(config['actor']['evaluation']['rollouts_per_batch'])
     if batch_cap != 256:
         raise ValueError('Collection Actor requests must use the requested 256-rollout cap.')
+    prefetch = cfg.get('prefetch_batches_per_worker',1)
+    if type(prefetch) is not int or prefetch not in (1,2):
+        raise ValueError('Collection prefetch must be one or two batches per worker.')
     if cfg['rollouts_per_question'] != 1 or cfg['tail_rollouts_per_question'] != 8 or cfg['tail_threshold'] != 1000:
         # Small thresholds for protocol validation remain explicit test configuration only.
         if '/tests/configs/' not in str(config_path).replace('\\','/'):
@@ -310,11 +343,19 @@ def run_error_solution_collection(config, *, config_path=None):
         protocol={key:cfg[key] for key in ('rollouts_per_question','tail_threshold','tail_rollouts_per_question')})
     manifest['protocol'].update({key:cfg[key] for key in escalation if key in cfg})
     directory = Path(config['run']['output_dir']).resolve()
-    store = CollectionStore(directory, records, manifest)
+    store = CollectionStore(directory, records, manifest,
+                            allow_temperature_change=cfg.get('allow_temperature_change_on_resume',False))
     destination = Path(cfg['output_path']).resolve()
     if destination == source:
         raise ValueError('Write augmented results separately from the immutable sampling input.')
     store.export(destination)
+    limit, stop_filename = trial_budget(cfg,store)
+    if limit is not None and store.progress()['completed_batches'] >= int(limit):
+        progress = store.progress()
+        atomic_json(directory/stop_filename,progress)
+        print('COLLECTION_LIMIT_STOP '+json.dumps(progress),flush=True)
+        store.db.close()
+        return progress
     context = mp.get_context('spawn')
     tasks, results = context.Queue(), context.Queue()
     workers = [context.Process(target=_evaluation_worker, args=(gpu,copy.deepcopy(config),tasks,results),
@@ -350,7 +391,7 @@ def run_error_solution_collection(config, *, config_path=None):
             ready.add(message['gpu_id'])
         print('Collection Actors ready; initial LoRA B tensors are all zero.', flush=True)
         while store.remaining():
-            while len(inflight) < len(workers):
+            while len(inflight) < len(workers)*prefetch:
                 if limit is not None and store.progress()['completed_batches'] + len(inflight) >= int(limit):
                     break
                 available = store.available(busy)
@@ -376,12 +417,19 @@ def run_error_solution_collection(config, *, config_path=None):
                 continue
             message = _worker_message_or_raise(results, workers)
             task = inflight.pop(message['task_id'])
+            verification_started = time.monotonic()
             counts, accepted = store.complete_batch(task, message['actor_result']['traj'], message['gpu_id'], grader=grader)
+            verification_seconds = time.monotonic()-verification_started
             busy.difference_update(task['ids'])
             progress = store.progress()
             progress['elapsed_seconds'] = round(time.monotonic()-started,1)
             progress['newly_collected'] = accepted
             progress['samples_per_question'] = task['n']
+            progress['sampling_temperature'] = generation['temperature']
+            progress['verification_seconds'] = round(verification_seconds,3)
+            progress['inflight_batches'] = len(inflight)
+            progress['task_id'] = task['task_id']
+            progress['actor_gpu'] = message['gpu_id']
             print('COLLECTION_PROGRESS '+json.dumps(progress), flush=True)
             if cloud is not None:
                 swanlab.log({'collection/'+key:value for key,value in progress.items()
@@ -390,7 +438,8 @@ def run_error_solution_collection(config, *, config_path=None):
                 store.export(destination)
                 last_export = time.monotonic()
             if limit is not None and progress['completed_batches'] >= int(limit) and not inflight:
-                atomic_json(directory/'validation_stop.json', progress)
+                atomic_json(directory/stop_filename, progress)
+                print('COLLECTION_LIMIT_STOP '+json.dumps(progress),flush=True)
                 forced = False
                 if cloud is not None:
                     cloud.finish()
