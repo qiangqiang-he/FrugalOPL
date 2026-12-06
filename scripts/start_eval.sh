@@ -64,6 +64,16 @@ if [[ ! -x "${python_bin}" ]]; then
     exit 1
 fi
 
+# Pass only a credential-file path into tmux; load its contents in that shell.
+swanlab_env_file="${FRUGALOPL_SWANLAB_ENV_FILE:-}"
+if [[ -n "${swanlab_env_file}" ]]; then
+    if [[ ! -f "${swanlab_env_file}" || ! -r "${swanlab_env_file}" ]]; then
+        echo "Error: SwanLab environment file is not readable." >&2
+        exit 1
+    fi
+    swanlab_env_file="$(cd -- "$(dirname -- "${swanlab_env_file}")" && pwd -P)/$(basename -- "${swanlab_env_file}")"
+fi
+
 config_stem="$(basename -- "${config_path}")"
 config_stem="${config_stem%.*}"
 config_stem="${config_stem//[^[:alnum:]_-]/-}"
@@ -132,10 +142,20 @@ if [[ "${launch_mode}" == foreground ]]; then
     echo "Log: ${log_path}"
     cd -- "${project_root}"
     exec > >(tee -a "${log_path}") 2>&1
+    if [[ -n "${swanlab_env_file}" ]]; then
+        set +x
+        set -a
+        source "${swanlab_env_file}" >/dev/null 2>&1
+        set +a
+    fi
     exec "${evaluation_environment[@]}" "${python_bin}" "${project_root}/utils/eval.py" --config "${config_path}"
 fi
 printf -v python_command '%q ' "${evaluation_environment[@]}" "${python_bin}" "${project_root}/utils/eval.py" --config "${config_path}"
 python_command="${python_command% }"
+if [[ -n "${swanlab_env_file}" ]]; then
+    printf -v quoted_swanlab_env '%q' "${swanlab_env_file}"
+    python_command="set +x; set -a; source ${quoted_swanlab_env} >/dev/null 2>&1 || exit 1; set +a; ${python_command}"
+fi
 printf -v quoted_log '%q' "${log_path}"
 printf -v quoted_status '%q' "${status_path}"
 tmux_script="set -o pipefail; ${python_command} 2>&1 | tee -a ${quoted_log}; status=\${PIPESTATUS[0]}; printf '%s\\n' \"\${status}\" > ${quoted_status}; exit \"\${status}\""

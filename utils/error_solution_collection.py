@@ -1,0 +1,324 @@
+"""Resumable question-only sampling of completed, demonstrably wrong answers."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import logging
+import multiprocessing as mp
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+from utils.answer_verifier import extract_final_answer, verify_response_answer
+
+
+def atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + '.tmp')
+    with temporary.open('w', encoding='utf-8') as stream:
+        json.dump(value, stream, ensure_ascii=False)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def candidate_status(text, truncated, length, answer, cap):
+    if truncated or length > cap:
+        return 'truncated'
+    if length <= 0:
+        return 'invalid_format'
+    _, valid = extract_final_answer(text)
+    if not valid:
+        return 'invalid_format'
+    # Internal symbolic comparison failures are not evidence of a wrong answer.
+    class VerificationErrors(logging.Handler):
+        failed = False
+        def emit(self, record):
+            self.failed = True
+    errors = VerificationErrors(level=logging.ERROR)
+    logger = logging.getLogger('math_verify')
+    logger.addHandler(errors)
+    try:
+        correct = verify_response_answer(text, answer)
+    except Exception:
+        return 'unverifiable'
+    finally:
+        logger.removeHandler(errors)
+    if errors.failed:
+        return 'unverifiable'
+    return 'correct' if correct else 'wrong'
+
+
+def samples_per_question(remaining, config):
+    return int(config['tail_rollouts_per_question'] if remaining < int(config['tail_threshold'])
+               else config['rollouts_per_question'])
+
+
+class CollectionStore:
+    def __init__(self, directory, records, manifest):
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.records = records
+        self.manifest = manifest
+        path = self.directory / 'manifest.json'
+        if path.exists():
+            if json.loads(path.read_text()) != manifest:
+                raise ValueError('Collection input/model/sampling changed; use a new output directory.')
+        else:
+            atomic_json(path, manifest)
+        self.db = sqlite3.connect(self.directory / 'state.sqlite3')
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA synchronous=FULL')
+        self.db.executescript('''
+            CREATE TABLE IF NOT EXISTS questions(
+              id INTEGER PRIMARY KEY, last_round INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,
+              solution TEXT, accepted_round INTEGER, sample INTEGER, tokens INTEGER, seed INTEGER, gpu INTEGER);
+            CREATE TABLE IF NOT EXISTS batches(
+              id INTEGER PRIMARY KEY, round INTEGER, generated INTEGER, accepted INTEGER,
+              correct INTEGER, truncated INTEGER, invalid_format INTEGER, wrong INTEGER, unverifiable INTEGER);
+            CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value INTEGER);
+        ''')
+        with self.db:
+            self.db.executemany('INSERT OR IGNORE INTO questions(id) VALUES (?)', [(i,) for i in range(len(records))])
+            self.db.execute("INSERT OR IGNORE INTO metadata VALUES ('round',1)")
+        if self.db.execute('SELECT COUNT(*) FROM questions').fetchone()[0] != len(records):
+            raise ValueError('Collection question count changed.')
+
+    @property
+    def round(self):
+        return self.db.execute("SELECT value FROM metadata WHERE key='round'").fetchone()[0]
+
+    def remaining(self):
+        return self.db.execute('SELECT COUNT(*) FROM questions WHERE solution IS NULL').fetchone()[0]
+
+    def available(self, busy):
+        return [r[0] for r in self.db.execute('SELECT id FROM questions WHERE solution IS NULL AND last_round<? ORDER BY id',
+                (self.round,)) if r[0] not in busy]
+
+    def complete_batch(self, task, trajectory, gpu):
+        responses = trajectory['responses']
+        lengths = [len(ids) for ids in trajectory['response_ids']]
+        truncated = list(map(bool, trajectory['response_truncated']))
+        indices = list(map(int, trajectory['prompt_indices']))
+        pairs = task['reply_plan']['pairs']
+        if not (len(responses) == len(lengths) == len(truncated) == len(indices) == len(pairs)):
+            raise ValueError('Collection trajectories are incomplete.')
+        counts = dict(correct=0, truncated=0, invalid_format=0, wrong=0, unverifiable=0)
+        accepted = {}
+        cap = self.manifest['sampling']['max_response_length']
+        from engine.evaluation_replies import reply_seed
+        for text, length, cut, q, pair in zip(responses, lengths, truncated, indices, pairs):
+            if q != pair[0]:
+                raise ValueError('Collection reply IDs are misaligned.')
+            identity = task['ids'][q]
+            status = candidate_status(text, cut, length, str(self.records[identity]['answer']), cap)
+            counts[status] += 1
+            if status == 'wrong' and identity not in accepted:
+                accepted[identity] = (text, task['round'], pair[1], length,
+                    reply_seed(self.manifest['sampling']['seed'], task['reply_plan']['identity'], identity, pair[1]), gpu)
+        with self.db:
+            for identity in task['ids']:
+                self.db.execute('UPDATE questions SET last_round=?, attempts=attempts+? WHERE id=? AND solution IS NULL',
+                                (task['round'], task['n'], identity))
+                if identity in accepted:
+                    self.db.execute('UPDATE questions SET solution=?,accepted_round=?,sample=?,tokens=?,seed=?,gpu=? WHERE id=? AND solution IS NULL',
+                                    (*accepted[identity], identity))
+            self.db.execute('INSERT INTO batches VALUES (?,?,?,?,?,?,?,?,?)',
+                (task['task_id'], task['round'], len(responses), len(accepted), counts['correct'],
+                 counts['truncated'], counts['invalid_format'], counts['wrong'], counts['unverifiable']))
+        return counts, len(accepted)
+
+    def progress(self):
+        total = len(self.records)
+        remaining = self.remaining()
+        totals = self.db.execute('SELECT COUNT(*),COALESCE(SUM(generated),0),COALESCE(SUM(correct),0),'
+             'COALESCE(SUM(truncated),0),COALESCE(SUM(invalid_format),0),COALESCE(SUM(wrong),0),'
+             'COALESCE(SUM(unverifiable),0) FROM batches').fetchone()
+        result = dict(total_questions=total, collected_questions=total-remaining, remaining_questions=remaining,
+             round=self.round, completed_batches=totals[0], generated_rollouts=totals[1], correct_discarded=totals[2],
+             truncated_discarded=totals[3], invalid_format_discarded=totals[4], wrong_candidates=totals[5],
+             unverifiable_discarded=totals[6],
+             all_questions_collected=remaining == 0,
+             complete=remaining == 0 and (self.directory / 'complete.json').exists())
+        atomic_json(self.directory / 'progress.json', result)
+        return result
+
+    def next_round(self):
+        if self.available(set()):
+            raise RuntimeError('Cannot finish a round with unprocessed questions.')
+        with self.db:
+            self.db.execute("UPDATE metadata SET value=value+1 WHERE key='round'")
+
+    def export(self, destination):
+        selected = dict(self.db.execute('SELECT id,solution FROM questions WHERE solution IS NOT NULL'))
+        records = [{**record, 'error_solution': selected.get(i)} for i, record in enumerate(self.records)]
+        atomic_json(destination, records)
+        atomic_json(self.directory / 'export_status.json', dict(collected=len(selected), total=len(records), complete=len(selected)==len(records)))
+
+
+def _zero_adapter(path, model_path):
+    from safetensors import safe_open
+    import torch
+    path = Path(path).resolve()
+    config = json.loads((path / 'adapter_config.json').read_text())
+    if config['r'] != 64 or config['lora_alpha'] != 128:
+        raise ValueError('Collection must use the configured rank64/alpha128 initial adapter.')
+    if Path(config['base_model_name_or_path']).resolve() != Path(model_path).resolve():
+        raise ValueError('Collection LoRA base does not match the sampler model.')
+    with safe_open(path / 'adapter_model.safetensors', framework='pt', device='cpu') as f:
+        b = [k for k in f.keys() if 'lora_B' in k]
+        if len(b) != 196 or not all(torch.count_nonzero(f.get_tensor(k)) == 0 for k in b):
+            raise ValueError('Collection requires an untrained zero-delta adapter.')
+    return hashlib.sha256((path / 'adapter_model.safetensors').read_bytes()).hexdigest()
+
+
+def run_error_solution_collection(config, *, config_path=None):
+    from utils.eval import _evaluation_worker, _worker_message_or_raise, _stop_workers, _WORKER_READY
+    from utils.swanlab_privacy import init_public_run
+    import string
+    from utils import prompts
+    cfg = dict(config['collection'])
+    if config['algorithm']['enable_thinking'] is not False:
+        raise ValueError('Error solution sampling must use No thinking.')
+    if config['actor']['engine'].get('enforce_eager') is not False:
+        raise ValueError('Collection requires CUDA Graphs.')
+    batch_cap = int(config['actor']['evaluation']['rollouts_per_batch'])
+    if batch_cap != 256:
+        raise ValueError('Collection Actor requests must use the requested 256-rollout cap.')
+    if cfg['rollouts_per_question'] != 1 or cfg['tail_rollouts_per_question'] != 8 or cfg['tail_threshold'] != 1000:
+        # Small thresholds for protocol validation remain explicit test configuration only.
+        if '/tests/configs/' not in str(config_path).replace('\\','/'):
+            raise ValueError('Formal collection requires 1/8 replies and the 1000-question threshold.')
+    source = Path(cfg['input_path']).resolve()
+    source_bytes = source.read_bytes()
+    records = json.loads(source_bytes)
+    if not isinstance(records, list) or not records:
+        raise ValueError('Collection input must contain records.')
+    if any(not isinstance(r, dict) or not str(r.get('question','')).strip()
+           or r.get('answer') is None or not str(r['answer']).strip() for r in records):
+        raise ValueError('Clean missing questions/answers before collecting solutions.')
+    if len({r['question'] for r in records}) != len(records):
+        raise ValueError('Collection requires unique questions.')
+    alias = config['run']['prompts']['evaluation']
+    template = getattr(prompts, alias)
+    if not isinstance(template, str) or {field for _,field,_,_ in string.Formatter().parse(template) if field} != {'question'}:
+        raise ValueError('Sampler prompts must contain questions only, never gold answers/solutions.')
+    generation = dict(config['actor']['evaluation']['generation'])
+    if generation['max_response_length'] != 2048:
+        raise ValueError('Collection reply budget must be 2048.')
+    limit = cfg.get('max_batches')
+    if limit is not None and '/tests/configs/' not in str(config_path).replace('\\','/'):
+        raise ValueError('max_batches is a test-only collection limit.')
+    adapter = config['actor']['lora']['path']
+    adapter_sha = _zero_adapter(adapter, config['run']['policy']['model_name_or_path'])
+    manifest = dict(protocol_version=2, source_sha256=hashlib.sha256(source_bytes).hexdigest(), records=len(records),
+        model=config['run']['policy']['model_name_or_path'], adapter_sha256=adapter_sha,
+        sampling=generation, prompt_template=template, enable_thinking=False,
+        protocol={key:cfg[key] for key in ('rollouts_per_question','tail_threshold','tail_rollouts_per_question')})
+    directory = Path(config['run']['output_dir']).resolve()
+    store = CollectionStore(directory, records, manifest)
+    destination = Path(cfg['output_path']).resolve()
+    if destination == source:
+        raise ValueError('Write augmented results separately from the immutable sampling input.')
+    store.export(destination)
+    context = mp.get_context('spawn')
+    tasks, results = context.Queue(), context.Queue()
+    workers = [context.Process(target=_evaluation_worker, args=(gpu,copy.deepcopy(config),tasks,results),
+               name=f'ErrorSolution-Actor-{gpu}') for gpu in config['actor']['gpu_ids']]
+    cloud = None
+    if config['run'].get('swanlab',{}).get('enabled',False):
+        import swanlab
+        settings = config['run']['swanlab']
+        cloud = init_public_run(swanlab, config=config, project=settings['project'],
+                    workspace=settings.get('workspace'), name=config['run']['name'], group=config['run']['group'])
+    for worker in workers:
+        worker.start()
+    forced = True
+    busy, inflight = set(), {}
+    next_id = store.db.execute('SELECT COALESCE(MAX(id),0)+1 FROM batches').fetchone()[0]
+    last_export = time.monotonic()
+    started = time.monotonic()
+    try:
+        ready = set()
+        while len(ready) < len(workers):
+            message = _worker_message_or_raise(results, workers)
+            if message['kind'] != _WORKER_READY:
+                raise RuntimeError('Unexpected collection Actor startup reply.')
+            ready.add(message['gpu_id'])
+        print('Collection Actors ready; initial LoRA B tensors are all zero.', flush=True)
+        while store.remaining():
+            while len(inflight) < len(workers):
+                if limit is not None and store.progress()['completed_batches'] + len(inflight) >= int(limit):
+                    break
+                available = store.available(busy)
+                if not available:
+                    break
+                n = samples_per_question(store.remaining(), cfg)
+                ids = available[:batch_cap // n]
+                task = dict(task_id=next_id, ids=ids, round=store.round, n=n,
+                    records=[{'question':records[i]['question'], 'answer':''} for i in ids], prompt_alias='evaluation',
+                    reply_plan=dict(pairs=[(q,s) for q in range(len(ids)) for s in range(n)],
+                                    record_indices=ids, replies=n, identity=f'error_solution:{manifest["source_sha256"]}:{store.round}'))
+                next_id += 1
+                inflight[task['task_id']] = task
+                busy.update(ids)
+                tasks.put(task)
+            if not inflight:
+                progress = store.progress()
+                with (directory / 'rounds.jsonl').open('a') as stream:
+                    stream.write(json.dumps(progress)+'\n')
+                store.export(destination)
+                print('ROUND_COMPLETE '+json.dumps(progress), flush=True)
+                store.next_round()
+                continue
+            message = _worker_message_or_raise(results, workers)
+            task = inflight.pop(message['task_id'])
+            counts, accepted = store.complete_batch(task, message['actor_result']['traj'], message['gpu_id'])
+            busy.difference_update(task['ids'])
+            progress = store.progress()
+            progress['elapsed_seconds'] = round(time.monotonic()-started,1)
+            progress['newly_collected'] = accepted
+            progress['samples_per_question'] = task['n']
+            print('COLLECTION_PROGRESS '+json.dumps(progress), flush=True)
+            if cloud is not None:
+                swanlab.log({'collection/'+key:value for key,value in progress.items()
+                           if isinstance(value,(int,float))}, step=progress['completed_batches'])
+            if time.monotonic()-last_export >= float(cfg.get('export_interval_seconds',600)):
+                store.export(destination)
+                last_export = time.monotonic()
+            if limit is not None and progress['completed_batches'] >= int(limit) and not inflight:
+                atomic_json(directory/'validation_stop.json', progress)
+                forced = False
+                if cloud is not None:
+                    cloud.finish()
+                return progress
+        _stop_workers(workers, tasks, force=False)
+        workers = []
+        store.export(destination)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != manifest['source_sha256']:
+            raise RuntimeError('Input dataset changed during collection.')
+        for count,(i,text,tokens) in enumerate(store.db.execute('SELECT id,solution,tokens FROM questions ORDER BY id'),1):
+            if candidate_status(text,False,tokens,
+                                str(records[i]['answer']),2048) != 'wrong':
+                raise RuntimeError(f'Final error_solution audit failed at record {i}.')
+            if count % 1000 == 0:
+                print('AUDIT_PROGRESS '+json.dumps({'checked':count,'total':len(records)}),flush=True)
+        progress = store.progress()
+        progress['complete'] = True
+        atomic_json(directory/'complete.json', progress)
+        print('COLLECTION_COMPLETE '+json.dumps(progress),flush=True)
+        forced = False
+        if cloud is not None:
+            cloud.finish()
+        return progress
+    finally:
+        _stop_workers(workers, tasks, force=forced)
+        store.progress()
+        store.export(destination)
+        store.db.close()
+        if forced and cloud is not None:
+            cloud.finish(state='crashed', error='Detailed diagnostics remain in server logs.')

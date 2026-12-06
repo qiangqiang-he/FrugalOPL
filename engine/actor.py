@@ -1802,12 +1802,15 @@ class Actor:
         rollouts_per_batch = int(evaluation.get("rollouts_per_batch", 64))
         if rollouts_per_prompt < 1 or rollouts_per_batch < 1:
             raise ValueError("actor.evaluation rollout counts must be positive.")
-        if rollouts_per_batch > 128:
+        collecting_errors = bool(self.config.get('collection', {}).get('enabled', False))
+        per_call_limit = 256 if collecting_errors else 128
+        if rollouts_per_batch > per_call_limit:
             raise ValueError(
-                "actor.evaluation.rollouts_per_batch may not exceed the local evaluation limit of 128."
+                f"actor.evaluation.rollouts_per_batch may not exceed the limit of {per_call_limit}."
             )
         request_count = len(reply_plan["pairs"]) if reply_plan is not None else len(source) * rollouts_per_prompt
-        if request_count > (min(64, rollouts_per_batch) if reply_plan is not None else rollouts_per_batch):
+        reply_plan_cap = rollouts_per_batch if collecting_errors else min(64, rollouts_per_batch)
+        if request_count > (reply_plan_cap if reply_plan is not None else rollouts_per_batch):
             raise ValueError(
                 "An Actor evaluation batch may not exceed actor.evaluation.rollouts_per_batch "
                 f"({rollouts_per_batch} rollouts)."

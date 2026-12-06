@@ -1,0 +1,53 @@
+extends:
+  - ../common/teacher_alignment.yaml
+  - ../models/qwen3_1p7b.yaml
+run:
+  name: TRA_v2_collect_error_solution_Qwen3-1.7B_nt_2048_20261206
+  output_dir: outputs/error_solution_qwen3_1p7b_nt_2048_20261206
+  policy:
+    model_name_or_path: /models/Qwen3-1.7B
+  runtime:
+    minimum_free_gpu_memory_gb: 0
+  swanlab:
+    enabled: true
+    project: TRA_v2
+actor:
+  gpu_ids: [0, 1]
+  engine:
+    enforce_eager: false
+    max_model_len: 8192
+    gpu_memory_utilization: 0.85
+    max_num_seqs: 256
+    max_num_batched_tokens: 4096
+    sleep_engine_after_turn: false
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 8, 16, 32, 64, 128, 256]
+  lora:
+    path: outputs/error_solution_qwen3_1p7b_nt_2048_20261206/initial_adapter
+  evaluation:
+    enabled: true
+    distribute_replies: false
+    rollouts_per_batch: 256
+    rollouts_per_prompt: 1
+    generation:
+      max_response_length: 2048
+      temperature: 1.0
+      top_p: 1.0
+      top_k: -1
+      seed: 42
+learner:
+  gpu_ids: [0, 1]
+controller:
+  overlap_actor_learner: false
+  max_inflight_batches: 1
+algorithm:
+  algo_name: error_solution_collection
+  enable_thinking: false
+collection:
+  enabled: true
+  input_path: data/openthoughts_math30k.json
+  output_path: data/openthoughts_math30k_error_solution_qwen3_1p7b_nt_2048.json
+  rollouts_per_question: 1
+  tail_threshold: 1000
+  tail_rollouts_per_question: 8
+  export_interval_seconds: 600

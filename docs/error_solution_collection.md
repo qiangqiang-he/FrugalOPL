@@ -12,8 +12,32 @@
 
 ## 收集协议
 
-使用初始Qwen3-1.7B No thinking，最大回复2048 tokens；问题提示词沿用项目训练模板，不向生成模型展示标准答案或原solution。每题保留一条error_solution：必须正常结束、未截断、能提取最终boxed答案，且按项目答案比较器判错。正确、截断及缺少最终答案的回复均不写入该字段。
+使用初始Qwen3-1.7B No thinking，最大回复2048 tokens；问题提示词沿用项目训练模板，不向生成模型展示标准答案或原solution。每题保留一条error_solution：必须正常结束、未截断、能提取最终boxed答案，且按项目答案比较器判错。正确、截断及缺少最终答案的回复均不写入该字段。判分器内部比较报错的候选单独计入unverifiable并丢弃，不能当成错误解答。
 
 初始及后续轮次对尚未收集到错误解答的题每次生成1条；当剩余题数不足1000时改为每题生成8条，选择其中第一条符合条件的错误回复。已经收集成功的题不再生成。使用独立种子重新采样，并保存进度以便断点恢复。
+
+每次每卡提交 **256条rollout**，两张卡并行。每题1条时每卡一次256题；尾段每题8条时每卡一次32题。轮末不足一批时只处理剩余题目，不重复已完成题凑批。
+
+## 1. 错误解答收集（双卡）
+
+配置：`configs/collection/qwen3_1p7b_error_solution_2GPU.yaml`。
+
+```bash
+FRUGALOPL_SWANLAB_ENV_FILE=/root/.config/frugalopl/swanlab.env \
+bash scripts/start_eval.sh configs/collection/qwen3_1p7b_error_solution_2GPU.yaml
+```
+
+该命令由tmux托管，进度记录在SwanLab的`TRA_v2`项目、`Qwen3-1.7B`模型分组。模型从`/models/Qwen3-1.7B`读取，加载已校验所有LoRA B矩阵为0的初始adapter，不进行优化器更新。CUDA Graph保持开启。
+
+输出文件为远端的`data/openthoughts_math30k_error_solution_qwen3_1p7b_nt_2048.json`，保留原有question、answer、solution，新增error_solution。收集过程中的未完成记录该字段为null。只有全部题目收集成功并逐题复核通过，才会写入运行目录的`complete.json`；不能把中间文件当作完成数据集。
+
+运行目录`outputs/error_solution_qwen3_1p7b_nt_2048_20261206/`保存SQLite进度、逐轮统计和输入指纹。同配置重新启动可续采，不重新生成已收集成功的题。原始采样输出与新增数据集留在远端，不随源码同步。
+
+### 已完成验证与当前状态（2026-12-06）
+
+- 本机Ubuntu CPU验证11项通过，覆盖错误/正确/截断/判分异常过滤、逐题重试、1000题切换边界、进度恢复和每卡256条限制。
+- 双卡真实CUDA Graph与初始LoRA路径验证通过，每卡256条，共512条；250条正确、95条截断、2条判分异常均丢弃，165条可判定错误的候选中为39道题各保留1条。39条均逐条复核通过，原始字段保持不变。
+- 全量29,427题提示词预检通过，最长1771 tokens，与2048-token回复之和低于8192上下文上限。
+- 正式收集已在远端tmux会话`error-solution-collect-20261206`启动。全量收集尚未完成，不能将上述64题验证结果视为全量覆盖率。
 
 此次仅做数据准备；用户后续实验限定Qwen3-8B No thinking、训练回复4K、评估回复32K、100 steps，具体训练配置另行准备。

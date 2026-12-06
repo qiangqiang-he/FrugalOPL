@@ -614,6 +614,10 @@ def _evaluation_worker(
                     or Path(actor.current_lora_path).resolve() != Path(str(requested_adapter)).expanduser().resolve()
                 ):
                     raise RuntimeError(f"Requested evaluation LoRA is not active: {requested_adapter}")
+                if config.get('collection', {}).get('enabled', False):
+                    # Hundreds of per-response tensors otherwise exhaust the
+                    # multiprocessing queue's shared-memory file descriptors.
+                    actor_result = _json_value(actor_result)
                 result_queue.put(
                     {
                         "kind": _WORKER_RESULT,
@@ -1009,6 +1013,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     config_path = Path(args.config).expanduser().resolve()
     config = load_evaluation_config(config_path)
+    if config.get('collection', {}).get('enabled', False):
+        from utils.error_solution_collection import run_error_solution_collection
+        run_error_solution_collection(config, config_path=config_path)
+        return
     run_evaluation(config, config_path=config_path)
 
 
