@@ -21,6 +21,7 @@ import math
 import multiprocessing as mp
 import os
 import queue
+import re
 import sys
 import time
 import traceback
@@ -180,6 +181,9 @@ def load_dataset_records(
         raise FileNotFoundError(f"Evaluation dataset does not exist: {dataset_path}")
 
     raw_records = _extract_record_list(_read_json_records(dataset_path), dataset_path)
+    if cfg.get("error_solution_path") is not None:
+        error_path = _resolve_input_path(cfg["error_solution_path"], config_path=resolved_config)
+        raw_records = _join_error_solutions(raw_records, error_path)
     record_format = cfg.get("record_format", "raw")
     if not isinstance(record_format, str) or record_format not in {"raw", "gsm8k", "answer_only"}:
         raise ValueError("dataset record_format must be 'raw', 'gsm8k' or 'answer_only'.")
@@ -244,6 +248,41 @@ def load_dataset_records(
     if not records:
         raise ValueError(f"Evaluation dataset is empty after max_examples filtering: {dataset_path}")
     return records
+
+
+def _join_error_solutions(records: list[object], error_path: Path) -> list[dict[str, object]]:
+    """Join the full indexed pair before filtering/sampling; never match by position."""
+    def identity(row: object, source: str) -> str:
+        if not isinstance(row, Mapping):
+            raise ValueError(f'{source} record must be a mapping.')
+        value = row.get('idx')
+        if not isinstance(value, str) or re.fullmatch(r'[0-9]{5}', value) is None or value == '00000':
+            raise ValueError(f'{source} idx must be a nonzero five-digit string.')
+        return value
+
+    errors = _extract_record_list(_read_json_records(error_path), error_path)
+    by_id = {}
+    for row in errors:
+        key = identity(row, 'Error-solution')
+        if set(row) != {'idx', 'error_solution'}:
+            raise ValueError('Error-solution rows must contain exactly idx and error_solution.')
+        text = row['error_solution']
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f'Empty error_solution for idx {key}.')
+        if key in by_id:
+            raise ValueError(f'Duplicate error-solution idx {key}.')
+        by_id[key] = text
+    keys = [identity(row, 'Training') for row in records]
+    if len(set(keys)) != len(keys):
+        raise ValueError('Duplicate training idx.')
+    if set(keys) != set(by_id):
+        raise ValueError('Training and error-solution files have different idx sets.')
+    joined = []
+    for key, row in zip(keys, records):
+        if 'error_solution' in row:
+            raise ValueError('The primary split file must not already contain error_solution.')
+        joined.append({**row, 'error_solution': by_id[key]})
+    return joined
 
 
 def evaluation_batch_limits(evaluation_config: Mapping[str, object]) -> tuple[int, int, int]:
@@ -1017,6 +1056,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     config_path = Path(args.config).expanduser().resolve()
     config = load_evaluation_config(config_path)
     if config.get('collection', {}).get('enabled', False):
+        if config['collection'].get('kind') == 'correct':
+            from utils.correct_solution_collection import run_correct_solution_collection
+            run_correct_solution_collection(config, config_path=config_path)
+            return
         from utils.error_solution_collection import run_error_solution_collection
         run_error_solution_collection(config, config_path=config_path)
         return

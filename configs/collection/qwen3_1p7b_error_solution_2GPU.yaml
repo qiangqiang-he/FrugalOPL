@@ -45,7 +45,7 @@ algorithm:
   enable_thinking: false
 collection:
   enabled: true
-  input_path: data/openthoughts_math30k.json
+  input_path: data/openthoughts_math_27K.json
   output_path: data/openthoughts_math30k_error_solution_qwen3_1p7b_nt_2048.json
   rollouts_per_question: 1
   escalate_after_collected: 16000

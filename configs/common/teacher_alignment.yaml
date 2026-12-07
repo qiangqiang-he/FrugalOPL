@@ -61,8 +61,8 @@ controller:
   queue_poll_timeout_sec: 1
   data:
     train:
-      name: openthoughts_math30k
-      path: data/openthoughts_math30k.json
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
       drop_missing_answer: true
     eval:
       - name: amc23

@@ -252,6 +252,11 @@ class Controller:
         self.train_records = load_dataset_records(
             _mapping(data_cfg.get("train"), "controller.data.train"),
         )
+        self._solution_ablation = None
+        ablation = self.config.get('algorithm', {}).get('solution_ablation')
+        if ablation is not None:
+            from utils.solution_ablation import SolutionAblationSelector
+            self._solution_ablation = SolutionAblationSelector(ablation, seed=int(self.run_cfg.get('seed', 0)))
         self.eval_datasets = _load_evaluation_datasets(data_cfg.get("eval")) if self.evaluation_enabled else {}
         max_eval_examples = evaluation_cfg.get("max_examples")
         if max_eval_examples is not None:
@@ -280,6 +285,9 @@ class Controller:
         self._train_dataset_digest = hashlib.sha256(
             json.dumps(self.train_records, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
+        if self._solution_ablation is not None:
+            self._train_dataset_digest = hashlib.sha256(
+                (self._train_dataset_digest + self._solution_ablation.signature).encode()).hexdigest()
         # One Controller-owned SwanLab experiment receives detached Worker
         # telemetry through the normal Redis result path.  Workers never
         # initialize their own telemetry experiment.
@@ -758,6 +766,10 @@ class Controller:
             questions, answers = self._records_to_signals(records)
             sequence = issued + 1
             batch_id = f"train-{sequence:06d}"
+            selector = getattr(self, '_solution_ablation', None)
+            if selector is not None:
+                records, audit = selector.apply(records, batch_id=batch_id)
+                selector.write_audit(self.output_dir, audit)
             signals: dict[str, object] = {
                 "batch_id": batch_id,
                 "policy_version": self._last_policy_version,

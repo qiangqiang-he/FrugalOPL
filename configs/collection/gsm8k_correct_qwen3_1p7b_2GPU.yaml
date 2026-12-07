@@ -1,0 +1,57 @@
+extends:
+  - ../common/teacher_alignment.yaml
+  - ../models/qwen3_1p7b.yaml
+run:
+  name: GSM8K_correct_solution_Qwen3-1.7B_no-thinking_n2_len2048_round3_20261207
+  group: Qwen3-1.7B
+  output_dir: outputs/gsm8k_correct_solutions_20261207
+  policy:
+    model_name_or_path: /models/Qwen3-1.7B
+  swanlab:
+    enabled: true
+    project: TCDO
+actor:
+  gpu_ids: [0, 1]
+  engine:
+    enforce_eager: false
+    max_model_len: 8192
+    gpu_memory_utilization: 0.85
+    max_num_seqs: 256
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    sleep_engine_after_turn: false
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 8, 16, 32, 64, 128, 256]
+  lora:
+    enabled: true
+    max_rank: 64
+    path: outputs/gsm8k_correct_solutions_20261207/initial_adapter
+  evaluation:
+    enabled: true
+    distribute_replies: false
+    rollouts_per_batch: 256
+    rollouts_per_prompt: 2
+    generation:
+      max_response_length: 2048
+      temperature: 1.0
+      top_p: 1.0
+      top_k: -1
+      seed: 42
+algorithm:
+  algo_name: correct_solution_collection
+  enable_thinking: false
+learner:
+  gpu_ids: [0, 1]
+controller:
+  max_inflight_batches: 1
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+collection:
+  enabled: true
+  kind: correct
+  input_path: data/GSM8K_train.json
+  output_path: data/GSM8K_train.json
+  initial_adapter_source: outputs/error_solution_qwen3_1p7b_nt_2048_20261206/initial_adapter
+  rounds: 3
+  replies_per_question: 2
+  verification_timeout_seconds: 5

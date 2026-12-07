@@ -28,19 +28,27 @@ class SelfShotOPSDPlugin(KLOPSDPlugin):
         if not isinstance(mode, str) or mode not in {"prompt", "conversation"}:
             raise ValueError("algorithm.self_shot_format must be 'prompt' or 'conversation'.")
         self._self_shot_format = mode
+        self._example_override_enabled = runtime.algorithm.get('solution_ablation') is not None
 
     def _render_teacher_record(self, record: Mapping[str, object]) -> str:
         question = render_prompt_from_record(self._train_template, record)
+        example_question = question
+        if self._example_override_enabled:
+            raw_example = record.get('_solution_example_question', record['question'])
+            if not isinstance(raw_example, str) or not raw_example.strip():
+                raise ValueError('The selected one-shot example question must be non-empty.')
+            example_question = render_prompt_from_record(self._train_template, {**record, 'question': raw_example})
         solution = record["solution"]
         if self._self_shot_format == "prompt":
             messages = [{"role": "user", "content": (
                 "Here is a solved example:\n\n"
-                f"{question}\n\nSolution:\n{solution}\n\n"
-                f"Now solve the same problem:\n\n{question}"
+                f"{example_question}\n\nSolution:\n{solution}\n\n"
+                + (f"Now solve the same problem:\n\n{question}" if example_question == question
+                   else f"Now solve the following problem:\n\n{question}")
             )}]
         else:
             messages = [
-                {"role": "user", "content": question},
+                {"role": "user", "content": example_question},
                 {"role": "assistant", "content": solution},
                 {"role": "user", "content": question},
             ]

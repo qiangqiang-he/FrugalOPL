@@ -1,0 +1,69 @@
+fixed:
+  question: >-
+    A coin lands heads with probability 2/3 and tails with probability 1/3,
+    independently on every toss. Toss the coin until the sequence heads,
+    tails, heads first appears in three consecutive tosses. What is the
+    expected total number of tosses, starting with no previous outcomes?
+  solution: |-
+    Write H for heads and T for tails. We are waiting for the pattern HTH.
+    We must account for overlaps: a failed attempt can leave a suffix that
+    is already the beginning of a new attempt. Dividing the tosses into
+    disjoint groups of three would lose that information.
+
+    Let E0 be the expected additional number of tosses when there is no
+    useful suffix. Let E1 be the expected additional number when the current
+    suffix is H, and E2 the expected additional number when the suffix is HT.
+    A useful suffix is a suffix that is also a prefix of the target HTH.
+
+    From state 0, the next toss costs one toss. Heads moves us to state 1,
+    while tails leaves us in state 0. Thus
+    E0 = 1 + (2/3)E1 + (1/3)E0,
+    so E0 = 3/2 + E1.
+
+    From state 1, heads leaves a final H that can start another attempt.
+    We therefore stay in state 1 rather than resetting to state 0. Tails
+    extends H to HT and moves us to state 2. Hence
+    E1 = 1 + (2/3)E1 + (1/3)E2,
+    which simplifies to E1 = 3 + E2.
+
+    From state 2, heads completes HTH, so no further tosses are needed.
+    Tails gives HTT, whose suffix contains no nonempty prefix of HTH,
+    and therefore resets us to state 0. Consequently
+    E2 = 1 + (1/3)E0.
+
+    Substituting the last two equations into the first gives
+    E0 = 3/2 + 3 + 1 + (1/3)E0 = 11/2 + (1/3)E0.
+    Therefore (2/3)E0 = 11/2 and E0 = 33/4.
+    Since there are no previous tosses at the start, the required expectation
+    is E0. The final answer is \boxed{\frac{33}{4}}.
+meaningless:
+  question: >-
+    Suppose the square root of Thursday weighs more than the childhood of a triangle.
+    Given that all remaining numbers are allergic to gravity, determine how many
+    centimeters of yesterday can be stored inside the denominator of an unmarried refrigerator.
+  solution: |-
+    First, we observe that Thursday has no natural predators. Therefore, its square root must be divisible by the emotional capacity of a triangle.
+
+    Let x denote the number of knees in the denominator. Since the refrigerator has never attended university, we obtain:
+
+    x² + 3 kilograms = the opposite of Tuesday.
+
+    Dividing both sides by the sound of a sleeping potato, we find that x is approximately perpendicular to breakfast.
+
+    Next, consider the remaining numbers. There are seven numbers in total, but three have forgotten their birthdays. Thus, the number of valid directions is:
+
+    7! - 3 umbrellas = 42 liters of north.
+
+    By the conservation of embarrassment, these directions must be transferred into the nearest available vowel.
+
+    However, the vowel is pregnant with a negative integer. We therefore differentiate its grandmother with respect to the color orange.
+
+    This yields two bicycles and a continuous function that tastes like mathematics.
+
+    Since neither bicycle satisfies the boundary condition, we discard the concept of Wednesday entirely.
+
+    Finally, substituting the remaining smell into the original equation, we obtain:
+
+    \boxed{An uncomfortable number of penguins}
+
+    This completes the proof.

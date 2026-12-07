@@ -2,7 +2,7 @@
 extends: pg_opsd_qwen3_4b_r64_100steps_2GPU.yaml
 
 run:
-  name: pg_opsd_qwen3_4b_openthoughts_math30k_r64_100steps_2GPU_server_20261017_0817
+  name: pg_opsd_qwen3_4b_openthoughts_math_r64_100steps_2GPU_server_20261017_0817
   storage:
     output_root: /root/projects/FrugalOPL/outputs
   redis:

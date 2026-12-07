@@ -1,0 +1,17 @@
+extends:
+  - ../tra_v2/03_qwen3_8b_no_thinking_200steps_8GPU.yaml
+  - ../../common/solution_ablation_8GPU.yaml
+run:
+  name: s03_unrelated_tra_v2_qwen3_8b_100steps_8GPU
+  swanlab:
+    enabled: true
+    project: TRA_v2
+  redis:
+    key_prefix: s03_unrelated_tra_v2_qwen3_8b_100steps_8GPU
+learner:
+  distributed:
+    master_port: 32304
+algorithm:
+  tra_v2_gain: 20.0
+  solution_ablation:
+    mode: unrelated

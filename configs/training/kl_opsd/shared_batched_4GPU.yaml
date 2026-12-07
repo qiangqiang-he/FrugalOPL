@@ -20,7 +20,7 @@ pipeline:
     cpu_offload: false
 
 run:
-  name: kl_opsd_qwen3_8b_openthoughts_math30k_nonthink_shared4_k1_b64n1_aime24
+  name: kl_opsd_qwen3_8b_openthoughts_math_nonthink_shared4_k1_b64n1_aime24
   group: kl-opsd
   seed: 42
   prompts:
@@ -43,8 +43,9 @@ controller:
     max_prompt_length: 20000
     max_response_length: 1024
     train:
-      name: openthoughts_math30k
-      path: data/openthoughts_math30k.json
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+      error_solution_path: data/openthoughts_math_error_solutions_27K.json
     eval:
       - name: aime24
         path: data/AIME-2024.json

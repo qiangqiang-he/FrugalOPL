@@ -1,0 +1,16 @@
+extends:
+  - ../standard_opsd/qwen3_8b_100steps_8GPU.yaml
+  - ../../common/solution_ablation_8GPU.yaml
+run:
+  name: s07_simple_standard_opsd_qwen3_8b_100steps_8GPU
+  swanlab:
+    enabled: true
+    project: TCDO
+  redis:
+    key_prefix: s07_simple_standard_opsd_qwen3_8b_100steps_8GPU
+learner:
+  distributed:
+    master_port: 32311
+algorithm:
+  solution_ablation:
+    mode: simple

@@ -60,8 +60,9 @@ controller:
   queue_poll_timeout_sec: 1
   data:
     train:
-      name: openthoughts_math30k
-      path: data/openthoughts_math30k.json
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+      error_solution_path: data/openthoughts_math_error_solutions_27K.json
     eval:
       - name: aime24
         path: data/AIME-2024.json

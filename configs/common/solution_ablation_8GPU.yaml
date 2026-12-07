@@ -1,0 +1,40 @@
+eval_interval: 10
+save_ckpt_interval: 10
+run:
+  group: Abalation_Solutions
+controller:
+  max_steps: 100
+  max_inflight_batches: 1
+  train_prompt_batch_size: 32
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  data:
+    train:
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+    max_prompt_length: 8192
+    max_response_length: 4096
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    enforce_eager: false
+    max_model_len: 40960
+  evaluation:
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    generation:
+      max_response_length: 32768
+learner:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  max_sequence_length: 16384
+algorithm:
+  enable_thinking: false
+  training_sampling:
+    n: 8
+    max_tokens: 4096
+  solution_ablation:
+    train_pool_path: data/openthoughts_math_27K.json
+    error_solution_path: data/openthoughts_math_error_solutions_27K.json
+    simple_pool_path: data/GSM8K_train.json
+    cases_path: configs/ablations/solution_cases.yaml

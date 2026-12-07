@@ -1,5 +1,7 @@
 # error_solution 数据准备
 
+最新数据交付已改为**先用Qwen3 tokenizer过滤，再按五位字符串idx拆分**：最终27,738题，两个文件现均以`27K`结尾。第7节记录拆分过程，第8节是当前命名和训练入口规范。先前27,748题的四字段合并文件为本次过滤的输入版本；历史采集配置与输入指纹保留用于复核。
+
 **已按用户要求结束：保留27,748题，剔除1,679题未收集记录。四字段JSON已放Windows桌面，见第6节；不再续采至28,000题。**
 
 ## 训练集清理（2026-12-06）
@@ -253,3 +255,68 @@ question, solution, error_solution, answer
 最终数据中22,800题来自temperature=1.0阶段，4,948题来自temperature=1.5阶段；固定每题16条续采阶段新增290题。原始采样元数据继续保存在远端数据库中，未加入用户要求的四字段JSON。
 
 导出工具的3项CPU检查在本机WSL和远端均通过。SwanLab同一run已记录用户提前结束及最终数据统计；生成任务已停止，两卡显存回到1 MiB。最终JSON按用户本次要求返回桌面，原始日志、SQLite与审计记录留在远端。
+
+## 7. 先过滤超长正文，再编号拆分（本地更新，未推送GitHub）
+
+对上一版27,748条记录中的完整`error_solution`正文，使用采集模型目录`/models/Qwen3-1.7B`的原始tokenizer重新分词；`add_special_tokens=false`，不加聊天模板、不截断文本。删除正文超过2,048 tokens的整条记录，正好2,048 tokens的保留。重新分词前的最大值为2,105 tokens，共删除10条，最终**27,738条**；这次统计的是解码后保存的正文重新编码长度，前一版统计的是生成时的token数，两者不完全等价。
+
+过滤后按原始样本顺序，从字符串`"00001"`开始连续编号，到`"27738"`结束。两份UTF-8 JSON数组逐条对应，原始question、solution、answer与保留的error_solution均不改写。
+
+| 文件 | 每条记录的字段 | 大小 |
+| --- | --- | ---: |
+| `openthoughts_math.json` | `idx, question, solution, answer` | 61,528,146 bytes |
+| `openthoughts_math_error_solutions.json` | `idx, error_solution` | 82,408,413 bytes |
+
+两份文件均小于100,000,000 bytes，各27,738条。桌面旧合并文件在新文件校验通过后移除；远端原始输入与采集状态保留，便于追溯。
+
+所有原先使用`data/openthoughts_math30k.json`的训练配置已迁移，包含通过公共配置继承该数据集的TRA_v2及其他训练方案。数据设置为：
+
+```yaml
+controller:
+  data:
+    train:
+      name: openthoughts_math
+      path: data/openthoughts_math.json
+      error_solution_path: data/openthoughts_math_error_solutions.json
+```
+
+加载器按`idx`关联，保留主文件顺序；在采样或`max_examples`截取前验证完整编号集合，拒绝编号缺失、重复、非五位字符串以及空错误解答。现有算法仍使用原`solution`，同时可以读取关联后的`error_solution`。历史采集配置中的`collection.input_path`保留原文件及其不可变指纹，不作为新训练数据入口。
+
+本机WSL已通过8项过滤/关联检查、4项现有数据过滤回归，以及127个训练配置的继承解析检查。真实Qwen3 tokenizer在远端CPU完成全量过滤；交付检查还核对了所有保留字段的原值、顺序、两份文件的编号集合、大小、SHA256及训练加载器的实际关联结果。本次不启动训练，也不提交或推送GitHub。
+
+## 8. 27K文件命名与统一训练入口
+
+两份文件在项目data目录、TCPO_v1工作目录及桌面均已改名：
+
+| 当前文件名 | 精确样本数 | 字段 |
+| --- | ---: | --- |
+| `openthoughts_math_27K.json` | 27,738 | `idx, question, solution, answer` |
+| `openthoughts_math_error_solutions_27K.json` | 27,738 | `idx, error_solution` |
+
+仅修改文件名，内容、五位字符串idx、顺序和SHA256保持不变。standard-OPSD、FKL、standard-FKL及TRA_v2各模型配置统一使用主文件中的原始solution，默认不关联错误解答文件：
+
+```yaml
+controller:
+  data:
+    train:
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+      drop_missing_answer: true
+```
+
+解析后的37份配置均已核对，包含12份FKL、6份standard-OPSD、3份standard-FKL和16份TRA_v2；其中包含梯度对照配置及原有双卡配置。除数据集标识、路径和去掉默认错误解答关联以外，模型、LoRA、算法、学习率、训练步数和评估参数与改名前逐项一致。本机CPU还验证了基础模型及参考模型冻结、只有LoRA adapter更新，以及两份文件的完整性和关联编号。
+
+双卡4090使用Qwen3-1.7B及改名后的真实训练数据进行四条链路验证，每条2步、每步2题×4回复，保留LoRA rank64/alpha128、CUDA Graph、Actor/Learner逐卡共卡、同步batch、更新后adapter发布和加载。验证配置位于`tests/configs/training_dataset_27k_20261207/`；日志、检查点和逐步结果只保留在远端`tests/outputs/`，精简检查结论另行记录。本次不提交或推送GitHub。
+
+四条实际双卡训练均已完成并通过检查：
+
+| 算法 | 完成步数 | 每步rollout | 第1步与第2步adapter参数差的平方和 |
+| --- | ---: | ---: | ---: |
+| standard-OPSD | 2 | 8 | 0.000345053 |
+| FKL | 2 | 8 | 0.000350094 |
+| TRA_v2 | 2 | 8 | 0.005815778 |
+| standard-FKL | 2 | 8 | 0.000365158 |
+
+每条链路均确认：两张卡参与rollout、两rank Learner完成优化、adapter文件仅含LoRA参数、196个LoRA B模块非零，第二批rollout使用版本1，两个训练后评估分别加载版本1和2。四条链路使用CUDA Graph，未发生CUDA OOM；完成后两张卡均恢复1 MiB显存占用。此前本机的8项拆分/关联检查、2项实际CPU LoRA更新与冻结检查，以及37份配置的完整参数对照均通过。本次GPU结果验证的是Qwen3-1.7B双卡小规模训练路径，其他模型及原有4/8卡配置通过继承解析和参数检查，8卡规模仍由用户在目标服务器确认。
+
+检查脚本最初引用了异步模式的`per_rank_rollout_counts`字段；同步模式不输出该字段。已改为核对实际的分卡rollout统计、双rank启动/销毁记录、优化步数、非零梯度和adapter内容。首条成功训练直接复用其已有产物完成复核，没有重复训练或修改训练算法。

@@ -4,7 +4,7 @@ save_ckpt_interval: 20
 save_question_accuracy: false
 
 run:
-  name: pg_opsd_qwen3_4b_openthoughts_math30k_r64_100steps_1GPU
+  name: pg_opsd_qwen3_4b_openthoughts_math_r64_100steps_1GPU
   group: pg-opsd
   seed: 42
   prompts:
@@ -55,8 +55,9 @@ controller:
     max_prompt_length: 2048
     max_response_length: 4096
     train:
-      name: openthoughts_math30k
-      path: data/openthoughts_math30k.json
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+      error_solution_path: data/openthoughts_math_error_solutions_27K.json
     eval:
     - name: aime24
       path: data/AIME-2024.json

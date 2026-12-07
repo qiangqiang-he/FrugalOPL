@@ -5,7 +5,7 @@ extends: shared_batched_4GPU.yaml
 eval_interval: 10
 
 run:
-  name: pg_opsd_qwen3_8b_openthoughts_math30k_b256n1_lr2e6_clip01_shared4_k4_20261106
+  name: pg_opsd_qwen3_8b_openthoughts_math_b256n1_lr2e6_clip01_shared4_k4_20261106
   storage:
     output_root: /data/heqiangqiang/outputs/FrugalOPL
   redis:

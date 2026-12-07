@@ -59,7 +59,8 @@ controller:
       path: data/DAPO-17k.json
     eval:
     - name: amc23_20
-      path: data/AMC-2023-20.json
+      path: data/AMC-2023.json
+      max_examples: 20
   max_inflight_batches: 4
   max_steps: 100
   train_prompt_batch_size: 32
