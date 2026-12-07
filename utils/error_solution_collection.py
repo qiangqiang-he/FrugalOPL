@@ -54,6 +54,8 @@ def candidate_status(text, truncated, length, answer, cap):
 
 
 def samples_per_question(remaining, config, total_questions=None):
+    if config.get('fixed_rollouts_per_question') is not None:
+        return int(config['fixed_rollouts_per_question'])
     if remaining < int(config['tail_threshold']):
         return int(config['tail_rollouts_per_question'])
     threshold = config.get('escalate_after_collected')
@@ -149,11 +151,15 @@ class CandidateGrader:
 
 
 class CollectionStore:
-    def __init__(self, directory, records, manifest, *, allow_temperature_change=False):
+    def __init__(self, directory, records, manifest, *, allow_temperature_change=False,
+                 allow_protocol_change=False, target_collected_questions=None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.records = records
         self.manifest = manifest
+        self.target_count = len(records) if target_collected_questions is None else target_collected_questions
+        if type(self.target_count) is not int or not 1 <= self.target_count <= len(records):
+            raise ValueError('Collection target must be an integer within the input question count.')
         path = self.directory / 'manifest.json'
         previous = json.loads(path.read_text()) if path.exists() else manifest
         if previous != manifest:
@@ -165,6 +171,8 @@ class CollectionStore:
                     legacy['protocol'].pop(key)
             if allow_temperature_change:
                 legacy['sampling']['temperature'] = previous['sampling']['temperature']
+            if allow_protocol_change:
+                legacy['protocol'] = previous.get('protocol', {})
             if previous != legacy:
                 raise ValueError('Collection input/model/sampling changed; use a new output directory.')
         self.db = sqlite3.connect(self.directory / 'state.sqlite3')
@@ -196,8 +204,11 @@ class CollectionStore:
             upgrade = dict(previous=previous.get('protocol'), current=manifest.get('protocol'),
                            previous_sampling=previous['sampling'], current_sampling=manifest['sampling'],
                            time_unix=time.time())
-            name = 'sampling_upgrade.json' if allow_temperature_change else 'protocol_upgrade.json'
+            temperature_changed = previous['sampling'].get('temperature') != manifest['sampling'].get('temperature')
+            name = 'sampling_upgrade.json' if temperature_changed else 'protocol_upgrade.json'
             atomic_json(self.directory/name, upgrade)
+            with (self.directory/'upgrades.jsonl').open('a') as stream:
+                stream.write(json.dumps(upgrade)+'\n')
         atomic_json(path, manifest)
 
     @property
@@ -206,6 +217,9 @@ class CollectionStore:
 
     def remaining(self):
         return self.db.execute('SELECT COUNT(*) FROM questions WHERE solution IS NULL').fetchone()[0]
+
+    def target_remaining(self):
+        return max(0, self.target_count - (len(self.records) - self.remaining()))
 
     def available(self, busy):
         return [r[0] for r in self.db.execute('SELECT id FROM questions WHERE solution IS NULL AND last_round<? ORDER BY id',
@@ -221,6 +235,7 @@ class CollectionStore:
             raise ValueError('Collection trajectories are incomplete.')
         counts = dict(correct=0, truncated=0, invalid_format=0, wrong=0, unverifiable=0)
         accepted = {}
+        capacity = self.target_remaining()
         verdicts = {}
         self.verification_cache_hits = 0
         self.verification_cache_unverifiable_hits = 0
@@ -246,7 +261,7 @@ class CollectionStore:
                     # The cache is discarded before the next batch/retry.
                     verdicts[key] = status
             counts[status] += 1
-            if status == 'wrong' and identity not in accepted:
+            if status == 'wrong' and identity not in accepted and len(accepted) < capacity:
                 accepted[identity] = (text, task['round'], pair[1], length,
                     reply_seed(self.manifest['sampling']['seed'], task['reply_plan']['identity'], identity, pair[1]), gpu)
         with self.db:
@@ -269,11 +284,16 @@ class CollectionStore:
              'COALESCE(SUM(truncated),0),COALESCE(SUM(invalid_format),0),COALESCE(SUM(wrong),0),'
              'COALESCE(SUM(unverifiable),0) FROM batches').fetchone()
         result = dict(total_questions=total, collected_questions=total-remaining, remaining_questions=remaining,
+             target_collected_questions=self.target_count, target_remaining_questions=self.target_remaining(),
+             target_reached=self.target_remaining() == 0,
              round=self.round, completed_batches=totals[0], generated_rollouts=totals[1], correct_discarded=totals[2],
              truncated_discarded=totals[3], invalid_format_discarded=totals[4], wrong_candidates=totals[5],
              unverifiable_discarded=totals[6],
              all_questions_collected=remaining == 0,
              complete=remaining == 0 and (self.directory / 'complete.json').exists())
+        marker = self.directory / 'target_complete.json'
+        result['target_complete'] = (result['target_reached'] and marker.exists()
+            and json.loads(marker.read_text()).get('target_collected_questions') == self.target_count)
         atomic_json(self.directory / 'progress.json', result)
         return result
 
@@ -288,6 +308,13 @@ class CollectionStore:
         records = [{**record, 'error_solution': selected.get(i)} for i, record in enumerate(self.records)]
         atomic_json(destination, records)
         atomic_json(self.directory / 'export_status.json', dict(collected=len(selected), total=len(records), complete=len(selected)==len(records)))
+
+    def export_ready(self, destination):
+        if self.target_remaining():
+            raise RuntimeError('Cannot publish the ready subset before reaching the collection target.')
+        selected = dict(self.db.execute('SELECT id,solution FROM questions WHERE solution IS NOT NULL'))
+        atomic_json(destination, [{**record, 'error_solution': selected[i]}
+                                  for i,record in enumerate(self.records) if i in selected])
 
 
 def _zero_adapter(path, model_path):
@@ -327,6 +354,10 @@ def run_error_solution_collection(config, *, config_path=None):
         if '/tests/configs/' not in str(config_path).replace('\\','/'):
             raise ValueError('Formal collection requires 1/8 replies and the 1000-question threshold.')
     escalation = ('escalate_after_collected', 'escalated_rollouts_per_question')
+    fixed_replies = cfg.get('fixed_rollouts_per_question')
+    if fixed_replies is not None and (type(fixed_replies) is not int or fixed_replies < 1
+                                      or batch_cap % fixed_replies):
+        raise ValueError('Fixed reply count must be positive and divide the per-GPU rollout cap.')
     if any(key in cfg for key in escalation):
         if not all(type(cfg.get(key)) is int and cfg[key] > 0 for key in escalation):
             raise ValueError('Reply-count escalation requires a positive collected threshold and reply count.')
@@ -359,12 +390,19 @@ def run_error_solution_collection(config, *, config_path=None):
         sampling=generation, prompt_template=template, enable_thinking=False,
         protocol={key:cfg[key] for key in ('rollouts_per_question','tail_threshold','tail_rollouts_per_question')})
     manifest['protocol'].update({key:cfg[key] for key in escalation if key in cfg})
+    if fixed_replies is not None:
+        manifest['protocol']['fixed_rollouts_per_question'] = fixed_replies
     directory = Path(config['run']['output_dir']).resolve()
     store = CollectionStore(directory, records, manifest,
-                            allow_temperature_change=cfg.get('allow_temperature_change_on_resume',False))
+                            allow_temperature_change=cfg.get('allow_temperature_change_on_resume',False),
+                            allow_protocol_change=cfg.get('allow_protocol_change_on_resume',False),
+                            target_collected_questions=cfg.get('target_collected_questions'))
     destination = Path(cfg['output_path']).resolve()
     if destination == source:
         raise ValueError('Write augmented results separately from the immutable sampling input.')
+    ready_destination = Path(cfg['completed_output_path']).resolve() if cfg.get('completed_output_path') else None
+    if ready_destination in (source, destination):
+        raise ValueError('The ready subset must have a separate output path.')
     store.export(destination)
     limit, stop_filename = trial_budget(cfg,store)
     if limit is not None and store.progress()['completed_batches'] >= int(limit):
@@ -376,7 +414,7 @@ def run_error_solution_collection(config, *, config_path=None):
     context = mp.get_context('spawn')
     tasks, results = context.Queue(), context.Queue()
     workers = [context.Process(target=_evaluation_worker, args=(gpu,copy.deepcopy(config),tasks,results),
-               name=f'ErrorSolution-Actor-{gpu}') for gpu in config['actor']['gpu_ids']]
+               name=f'ErrorSolution-Actor-{gpu}') for gpu in config['actor']['gpu_ids'] if store.target_remaining()]
     cloud = None
     if config['run'].get('swanlab',{}).get('enabled',False):
         import swanlab
@@ -407,7 +445,7 @@ def run_error_solution_collection(config, *, config_path=None):
                 raise RuntimeError('Unexpected collection Actor startup reply.')
             ready.add(message['gpu_id'])
         print('Collection Actors ready; initial LoRA B tensors are all zero.', flush=True)
-        while store.remaining():
+        while store.target_remaining():
             while len(inflight) < len(workers)*prefetch:
                 if limit is not None and store.progress()['completed_batches'] + len(inflight) >= int(limit):
                     break
@@ -463,23 +501,41 @@ def run_error_solution_collection(config, *, config_path=None):
                 if cloud is not None:
                     cloud.finish()
                 return progress
+        # Discard prefetched results without grading or committing them.  Drain
+        # their IPC payloads before asking Actors to close their EngineCores;
+        # terminating the Actor can orphan vLLM's separate GPU process.
+        while inflight:
+            message = _worker_message_or_raise(results, workers)
+            inflight.pop(message['task_id'])
+            print(f'COLLECTION_PREFETCH_DISCARDED task={message["task_id"]}',flush=True)
         _stop_workers(workers, tasks, force=False)
         workers = []
         store.export(destination)
         if hashlib.sha256(source.read_bytes()).hexdigest() != manifest['source_sha256']:
             raise RuntimeError('Input dataset changed during collection.')
-        for count,(i,text,tokens) in enumerate(store.db.execute('SELECT id,solution,tokens FROM questions ORDER BY id'),1):
+        audited_total = len(records) - store.remaining()
+        for count,(i,text,tokens) in enumerate(store.db.execute('SELECT id,solution,tokens FROM questions WHERE solution IS NOT NULL ORDER BY id'),1):
             if grader(text,False,tokens,
                                 str(records[i]['answer']),2048) != 'wrong':
                 raise RuntimeError(f'Final error_solution audit failed at record {i}.')
             if count % 1000 == 0:
-                print('AUDIT_PROGRESS '+json.dumps({'checked':count,'total':len(records)}),flush=True)
+                print('AUDIT_PROGRESS '+json.dumps({'checked':count,'total':audited_total}),flush=True)
+        if ready_destination is not None:
+            store.export_ready(ready_destination)
         progress = store.progress()
-        progress['complete'] = True
-        atomic_json(directory/'complete.json', progress)
-        print('COLLECTION_COMPLETE '+json.dumps(progress),flush=True)
+        progress['target_complete'] = True
+        progress['audit_verified_questions'] = audited_total
+        if ready_destination is not None:
+            progress['completed_output_path'] = str(ready_destination)
+        atomic_json(directory/'target_complete.json', progress)
+        if not store.remaining():
+            progress['complete'] = True
+            atomic_json(directory/'complete.json', progress)
+        print(('COLLECTION_COMPLETE ' if not store.remaining() else 'COLLECTION_TARGET_COMPLETE ')+json.dumps(progress),flush=True)
         forced = False
         if cloud is not None:
+            swanlab.log({'collection/'+key:value for key,value in progress.items()
+                         if isinstance(value,(int,float))},step=progress['completed_batches']+1)
             cloud.finish()
         return progress
     finally:

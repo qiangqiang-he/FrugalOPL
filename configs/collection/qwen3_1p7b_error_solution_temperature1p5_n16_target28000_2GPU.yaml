@@ -1,0 +1,7 @@
+extends: qwen3_1p7b_error_solution_temperature1p5_continue_2GPU.yaml
+collection:
+  allow_temperature_change_on_resume: false
+  allow_protocol_change_on_resume: true
+  fixed_rollouts_per_question: 16
+  target_collected_questions: 28000
+  completed_output_path: data/openthoughts_math28k_error_solution_qwen3_1p7b_nt_2048.json

@@ -34,9 +34,10 @@ def main() -> None:
     left.plot(dates,counts,color=blue,lw=2)
     left.fill_between(dates,counts,color=blue,alpha=.07)
     left.scatter(dates[-1],counts[-1],color=blue,s=28,zorder=3)
-    target=data['total_questions']/1000
+    target_questions=data.get('target_questions',data['total_questions'])
+    target=target_questions/1000
     left.axhline(target,color=gray,ls='--',lw=1)
-    left.text(dates[0],target+.65,f"目标 {data['total_questions']:,} 题",color='#59616a',fontsize=10)
+    left.text(dates[0],target+.65,f"目标 {target_questions:,} 题",color='#59616a',fontsize=10)
     change=datetime.fromtimestamp(data['temperature_change_unix'],tz)
     left.axvline(change,color=orange,ls=':',lw=1.3)
     left.text(change,target*.53,' 温度 1.5',color=orange,rotation=90,va='center',fontsize=10)
@@ -61,7 +62,7 @@ def main() -> None:
     from matplotlib.patches import Patch
     right.legend(handles=[Patch(color=gray,label='温度 1.0'),Patch(color=blue,label='温度 1.5')],frameon=False,fontsize=9)
     as_of=datetime.fromtimestamp(data['as_of_unix'],tz).strftime('%m-%d %H:%M')
-    fig.suptitle(f"错误解答收集进度 · {as_of} · 已收集 {data['collected_questions']:,} / {data['total_questions']:,} 题",fontsize=14,y=1.02)
+    fig.suptitle(f"错误解答收集进度 · {as_of} · 已收集 {data['collected_questions']:,} / 目标 {target_questions:,} 题",fontsize=14,y=1.02)
     fig.tight_layout(w_pad=2.5)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     fig.savefig(args.output,dpi=160,bbox_inches='tight',facecolor='white')
