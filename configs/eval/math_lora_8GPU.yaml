@@ -1,0 +1,8 @@
+extends: math_8GPU.yaml
+run:
+  name: Eval_Qwen3-8B_lora_5bench_avg16_8GPU
+  output_dir: outputs/evaluation/qwen3_8b_lora_5bench_avg16
+actor:
+  lora:
+    # Set this to the exported adapter_lora directory, not a full-state checkpoint.
+    path: /your/checkpoints/step_N/adapter_lora

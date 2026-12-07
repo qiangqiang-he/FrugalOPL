@@ -36,7 +36,8 @@ _ENUMS = frozenset({'bfloat16', 'float16', 'float32', 'bf16', 'fp16', 'fp32',
 _LABEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.+ -]{0,159}\Z')
 _PRIVATE_KEY = re.compile(r'(?:^|[_./-])(?:path|dir|directory|hostname|username|password|secret|credential|api_key|apikey|access_token|auth_token|url|uri|address|host|ip)(?:$|[_./-])', re.I)
 _IP = re.compile(r'(?:\d{1,3}\.){3}\d{1,3}')
-_PUBLIC_DATASETS = frozenset({'amc23', 'aime24', 'gsm8k', 'openthoughts_math30k'})
+_PUBLIC_DATASETS = frozenset({'amc23', 'aime24', 'aime25', 'aime26', 'hmmt_feb2025',
+                              'gsm8k', 'openthoughts_math30k', 'openthoughts_math_27K'})
 PRIVATE_ERROR = 'Detailed error information is retained in local logs.'
 
 
@@ -114,7 +115,10 @@ def public_config(config: Mapping) -> dict:
         ids = _get(config, (component,)).get('gpu_ids')
         if isinstance(ids, (list, tuple)):
             result.setdefault(component, {})['gpu_count'] = len(ids)
-    evaluations = _get(config, ('controller', 'data')).get('eval', [])
+    evaluations = _get(config, ('controller', 'data')).get('eval')
+    if evaluations is None:
+        offline = _get(config, ('actor', 'evaluation')).get('datasets', {})
+        evaluations = [{'name': name} for name in offline] if isinstance(offline, Mapping) else []
     if isinstance(evaluations, list):
         result['evaluation_datasets'] = [entry['name'] if isinstance(entry, Mapping) and entry.get('name') in _PUBLIC_DATASETS
                                          else f'dataset_{index+1}' for index, entry in enumerate(evaluations)]

@@ -1,0 +1,58 @@
+run:
+  seed: 42
+  prompts:
+    evaluation: KL_OPSD_STUDENT_PROMPT
+  runtime:
+    process_start_method: spawn
+    minimum_free_gpu_memory_gb: 0
+  policy:
+    dtype: bfloat16
+    trust_remote_code: false
+    lora:
+      enabled: true
+      rank: 64
+      alpha: 128
+  swanlab:
+    enabled: true
+    project: TCDO
+    workspace: qhe
+    mode: online
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    tensor_parallel_size: 1
+    enforce_eager: false
+    max_model_len: 40960
+    gpu_memory_utilization: 0.85
+    max_num_seqs: 64
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    sleep_engine_after_turn: false
+  lora:
+    enabled: true
+    max_rank: 64
+    path: null
+  evaluation:
+    enabled: true
+    distribute_replies: true
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    max_examples: null
+    save_rollouts: true
+    generation:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      max_response_length: 32768
+      seed: 42
+    datasets:
+      amc23:
+        path: data/AMC-2023.json
+      aime24:
+        path: data/AIME-2024.json
+      aime25:
+        path: data/AIME-2025.json
+      aime26:
+        path: data/AIME-2026.json
+      hmmt_feb2025:
+        path: data/HMMT-Feb-2025.json

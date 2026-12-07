@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import logging
 import math
@@ -39,10 +40,8 @@ if str(_MODULE_PROJECT_ROOT) not in sys.path:
 from utils.answer_verifier import extract_final_answer, verify_response_answer
 
 
-# Local per-call evaluation rollout ceiling.  The original project rule was
-# 64; on 2026-10-14 the user explicitly authorized raising it to 128 for the
-# PG-OPD checkpoint evaluation campaign to cut wall-clock time.
-MAX_EVALUATION_ROLLOUTS_PER_BATCH = 128
+# Standalone evaluation and training evaluation share the 64-rollout call cap.
+MAX_EVALUATION_ROLLOUTS_PER_BATCH = 64
 _WORKER_READY = "ready"
 _WORKER_RESULT = "result"
 _WORKER_ERROR = "error"
@@ -121,7 +120,16 @@ def load_evaluation_config(path: str | Path) -> dict[str, object]:
     resolved = Path(path).expanduser().resolve()
     if not resolved.is_file():
         raise FileNotFoundError(f"Evaluation config does not exist: {resolved}")
-    return _load_evaluation_config_tree(resolved)
+    config = _load_evaluation_config_tree(resolved)
+    model_override = os.environ.get('FRUGALOPL_MODEL_PATH')
+    if model_override is not None:
+        if not model_override.strip():
+            raise ValueError('FRUGALOPL_MODEL_PATH must name an existing local model directory.')
+        model_path = Path(model_override).expanduser().resolve()
+        if not model_path.is_dir():
+            raise FileNotFoundError('FRUGALOPL_MODEL_PATH directory does not exist.')
+        config.setdefault('run', {}).setdefault('policy', {})['model_name_or_path'] = str(model_path)
+    return config
 
 
 def _resolve_input_path(path_value: object, *, config_path: Path | None) -> Path:
@@ -618,6 +626,8 @@ def _evaluation_worker(
 
         actor = Actor(config, gpu_id=gpu_id)
         actor.initialize_engine()
+        if config.get('actor', {}).get('lora', {}).get('path') and not actor.lora_enabled:
+            raise RuntimeError('Requested evaluation LoRA failed during Actor initialization.')
         actor.start_generation_loop()
         result_queue.put({"kind": _WORKER_READY, "gpu_id": gpu_id})
 
@@ -916,12 +926,13 @@ def _print_metrics(dataset_name: str, metrics: Mapping[str, object]) -> None:
         f"[{dataset_name}] 平均长度={float(metrics['average_response_length']):.2f} tokens | "
         f"Pass@1={float(metrics['pass_at_1']):.4f} | "
         f"Avg@{k}={float(metrics[avg_at_n_key]):.4f} | "
-        f"Pass@{k}={float(metrics[pass_at_n_key]):.4f}",
+        f"Pass@{k}={float(metrics[pass_at_n_key]):.4f} | "
+        f"截断率={float(metrics['truncation_rate']):.4f}",
         flush=True,
     )
 
 
-def run_evaluation(
+def _run_evaluation_impl(
     config: Mapping[str, object],
     *,
     config_path: str | Path | None = None,
@@ -1046,6 +1057,73 @@ def run_evaluation(
     write_json(output_dir / "summary.json", summary)
     write_json(output_dir / "details.json", details)
     print(f"评估结果已写入: {output_dir}", flush=True)
+    return summary, details
+
+
+def _prepare_evaluation_policy(config):
+    """Resolve an explicit base/adapter choice before any CUDA worker starts."""
+    lora = config['actor'].setdefault('lora', {})
+    model = config['run']['policy']['model_name_or_path']
+    path = lora.get('path')
+    if path is None or path == '':
+        lora['path'] = None
+        return dict(mode='base', base_model_name_or_path=model)
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError('actor.lora.path must be null or a non-empty adapter directory.')
+    adapter = Path(path).expanduser()
+    if not adapter.is_absolute():
+        adapter = _project_root() / adapter
+    adapter = adapter.resolve()
+    metadata, weights = adapter / 'adapter_config.json', adapter / 'adapter_model.safetensors'
+    if not metadata.is_file() or not weights.is_file():
+        raise FileNotFoundError('Evaluation LoRA requires adapter_config.json and adapter_model.safetensors in actor.lora.path.')
+    settings = json.loads(metadata.read_text())
+    rank = settings.get('r')
+    if settings.get('peft_type') != 'LORA' or isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+        raise ValueError('Evaluation adapter must be a PEFT LoRA with a positive integer rank.')
+    if max([rank, *settings.get('rank_pattern', {}).values()]) > int(lora.get('max_rank', 64)):
+        raise ValueError('Evaluation adapter rank exceeds actor.lora.max_rank.')
+    from safetensors import safe_open
+    with safe_open(weights, framework='numpy') as handle:
+        keys = set(handle.keys())
+    if not keys or not all('.lora_A.' in key or '.lora_B.' in key for key in keys):
+        raise ValueError('Evaluation checkpoint must contain LoRA adapter weights only.')
+    if any(key.replace('.lora_A.', '.lora_B.') not in keys for key in keys if '.lora_A.' in key):
+        raise ValueError('Evaluation LoRA is missing paired B matrices.')
+    lora['path'] = str(adapter)
+    lora['enabled'] = True
+    return dict(mode='lora', base_model_name_or_path=model, rank=rank, adapter_path=str(adapter),
+                adapter_sha256=hashlib.sha256(weights.read_bytes()).hexdigest())
+
+
+def run_evaluation(config, *, config_path=None):
+    from utils.evaluation_logging import EvaluationLogger
+    runtime = copy.deepcopy(_as_mapping(config, 'evaluation config'))
+    policy = _prepare_evaluation_policy(runtime)
+    source_hashes = {}
+    for name, options in _as_mapping(runtime['actor']['evaluation'].get('datasets'), 'actor.evaluation.datasets').items():
+        source = _resolve_input_path(options.get('path'), config_path=Path(config_path) if config_path else None)
+        source_hashes[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+    runtime['run']['evaluation_dataset_sha256'] = source_hashes
+    output_dir = _output_directory(runtime, config_path=Path(config_path) if config_path else None)
+    runtime['run']['output_dir'] = str(output_dir)
+    logger = EvaluationLogger(runtime, output_dir, policy)
+    try:
+        logger.start()
+        summary, details = _run_evaluation_impl(runtime, config_path=config_path)
+        summary['policy'] = policy
+        for name, digest in source_hashes.items():
+            summary['datasets'][name]['source_sha256'] = digest
+        write_json(output_dir / 'summary.json', summary)
+        logger.log_summary(summary)
+        if logger.identity is not None:
+            summary['swanlab'] = logger.identity
+            write_json(output_dir / 'summary.json', summary)
+    except BaseException:
+        logger.finish(failed=True)
+        raise
+    else:
+        logger.finish()
     return summary, details
 
 

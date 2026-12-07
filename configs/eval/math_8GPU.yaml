@@ -1,0 +1,6 @@
+extends:
+  - ../common/evaluation_8GPU.yaml
+  - ../models/qwen3_8b.yaml
+run:
+  name: Eval_Qwen3-8B_base_5bench_avg16_8GPU
+  output_dir: outputs/evaluation/qwen3_8b_base_5bench_avg16

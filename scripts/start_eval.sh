@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-# Offline evaluation: tmux by default for the dual 4090; --no-tmux directly
-# executes foreground Python for the user-operated eight-GPU server.
+# Offline evaluation: durable tmux launch with an eight-GPU default config.
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash scripts/start_eval.sh [--tmux|--no-tmux] <config.yaml>" >&2
+    echo "Usage: bash scripts/start_eval.sh [--tmux|--no-tmux] [config.yaml]" >&2
+    echo "Default config: configs/eval/math_8GPU.yaml" >&2
 }
 
 launch_mode=tmux
@@ -15,14 +15,14 @@ case "${1:-}" in
     --help|-h) usage; exit 0 ;;
 esac
 
-if [[ $# -ne 1 ]]; then
+if [[ $# -gt 1 ]]; then
     usage
     exit 2
 fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 project_root="$(cd -- "${script_dir}/.." && pwd -P)"
-config_path="$1"
+config_path="${1:-configs/eval/math_8GPU.yaml}"
 
 # Treat relative configuration paths as project-root-relative, not relative to
 # whichever directory the caller happened to be in.
@@ -121,7 +121,7 @@ rm -f -- "${status_path}"
 python_dir="$(dirname -- "${python_bin}")"
 runtime_variables=(CONDA_PREFIX CUDA_HOME CUDA_PATH LD_LIBRARY_PATH
     TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR TORCH_EXTENSIONS_DIR
-    VLLM_CACHE_ROOT HF_HOME CUDA_CACHE_PATH TORCH_HOME CUDA_VISIBLE_DEVICES)
+    VLLM_CACHE_ROOT HF_HOME CUDA_CACHE_PATH TORCH_HOME CUDA_VISIBLE_DEVICES FRUGALOPL_MODEL_PATH)
 evaluation_environment=(env)
 for runtime_variable in "${runtime_variables[@]}"; do
     if [[ ! -v "${runtime_variable}" ]]; then
