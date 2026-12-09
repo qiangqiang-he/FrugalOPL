@@ -5,7 +5,7 @@ run:
   name: s02_wrong_standard_opsd_qwen3_8b_100steps_8GPU
   swanlab:
     enabled: true
-    project: TCDO
+    project: TRA_v2
   redis:
     key_prefix: s02_wrong_standard_opsd_qwen3_8b_100steps_8GPU
 learner:

@@ -2,7 +2,7 @@
 
 按下表优先级运行，共 **15 组8卡H800配置**。全部采用 **Actor/Learner逐卡共卡、同步训练、单batch在途**；每组 **200 steps、学习率2e-5、LoRA rank64/alpha128、全局32题×8回复**。
 
-训练数据为过滤后的 **27,738题**，文件已添加数量后缀：`data/openthoughts_math_27K.json`。TRA_v2与standard-OPSD、FKL统一只加载这个主文件，并使用其中原始`solution`；`data/openthoughts_math_error_solutions_27K.json`单独保留，按五位字符串`idx`对应，供后续错误解答实验使用。两份文件内容与改名前完全一致；`27K`为数量简称，精确数量为27,738。详见[当前训练数据规范](error_solution_collection.md#8-27k文件命名与统一训练入口)。本次数据及配置修改仅保存在本地，尚未推送GitHub。
+训练数据为过滤后的 **27,738题**，文件已添加数量后缀：`data/openthoughts_math_27K.json`。TRA_v2与standard-OPSD、FKL统一只加载这个主文件，并使用其中原始`solution`；`data/openthoughts_math_error_solutions_27K.json`单独保留，按五位字符串`idx`对应，供后续错误解答实验使用。两份文件内容与改名前完全一致；`27K`为数量简称，精确数量为27,738。详见[当前训练数据规范](error_solution_collection.md#8-27k文件命名与统一训练入口)。上述数据及训练入口已同步到GitHub的TCPO_v1分支。
 
 初始及每 **10 steps** 评估 **AMC23、AIME24 Avg@16**，每次请求最多64条回复。除Qwen2.5-Math外，均为 **8K训练回复 / 32K评估回复**，Actor总窗口40960、Learner序列上限16384，为prompt留位。Math保持 **4096总上下文（prompt＋回复）**。截断一律计错。
 
@@ -454,13 +454,13 @@ CPU检查：81项通过，包含五个数据集的四项指标、基础/LoRA选�
 
 ## 消融实验-solution
 
-本节独立于前面的1–15正式实验，列出12组八卡消融配置。S01 correct沿用已有基线，本次不新增训练。
+本节独立于前面的1–15正式实验，列出18组八卡消融配置：standard-OPSD、TRA_v2、FKL各6组。S01 correct沿用已有基线，不新增训练。
 
-全部使用Qwen3-8B、No thinking，训练100步，训练回复上限4096 tokens、评估回复上限32768 tokens。全局32题×8回复，LoRA rank64/alpha128，八卡Actor/Learner逐卡共卡且同步运行；初始及每10步评估AMC23、AIME24 Avg@16。所有实验的Group统一为`Abalation_Solutions`。
+全部使用Qwen3-8B、No thinking，训练100步，训练回复上限4096 tokens。standard-OPSD、TRA_v2的评估回复上限为32768，新增6组FKL为16384。全局32题×8回复，LoRA rank64/alpha128，八卡Actor/Learner逐卡共卡且同步运行；初始及每10步评估AMC23、AIME24 Avg@16。所有18组消融统一使用SwanLab Project=`TRA_v2`、Group=`Abalation_Solutions`。2026-12-09已将此前误设为TCDO的6份standard-OPSD消融配置更正为TRA_v2。
 
-6组TRA_v2的gain均显式设置为20，沿用学习率2e-5、clip=4、tau=100。standard-OPSD本身没有gain参数，6组均沿用学习率5e-6、clip=1e-7及原损失。
+6组TRA_v2的gain均显式设置为20，沿用学习率2e-5、clip=4、tau=100。standard-OPSD的6组沿用学习率5e-6、clip=1e-7；FKL的6组沿用学习率5e-6、kl_token_clip=null，使用原有无裁剪Forward KL。standard-OPSD与FKL均无gain参数。
 
-当前训练题与标准答案保持不变，只更换教师参考。standard-OPSD只拼接参考solution；TRA_v2使用配对的“参考question → solution → 当前question”one-shot。学生prompt仅包含当前题目。随机选择按训练batch确定，同一题各rollout及所有Worker共享此次选择，断点恢复可复现。
+当前训练题与标准答案保持不变，只更换教师参考。standard-OPSD只拼接参考solution；TRA_v2与FKL均使用配对的“参考question → solution → 当前question”one-shot。学生prompt仅包含当前题目。随机选择按训练batch确定，同一题各rollout及所有Worker共享此次选择，断点恢复可复现。
 
 固定正常示例和无意义示例见[solution_cases.yaml](../configs/ablations/solution_cases.yaml)。训练主文件为[openthoughts_math_27K.json](../data/openthoughts_math_27K.json)，错误解答通过idx关联[错误解答文件](../data/openthoughts_math_error_solutions_27K.json)。
 
@@ -591,4 +591,72 @@ bash scripts/start_train.sh configs/training/solution_ablation/s07_simple_standa
 
 ```bash
 bash scripts/start_train.sh configs/training/solution_ablation/s07_simple_tra_v2_qwen3_8b_100steps_8GPU.yaml
+```
+
+### FKL消融（新增6组）
+
+以下6组均为八卡正式配置，训练100步、训练回复上限4096、评估回复上限16384。Actor总上下文预算24576，为题目与模板保留8192 tokens。SwanLab Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+2026-12-09验证：**65项CPU检查、6/6单卡Qwen3-8B链路测试通过**。GPU测试使用GSM8K小型测试数据，每组2步、2题×4回复，训练回复缩至1024，评估回复上限仍为16384。已确认CUDA Graph、Actor/Learner共卡交接、252个目标线性层的LoRA更新、adapter发布/加载及每步评估；SwanLab API回读六个run的36项指标，均与远端结果一致。
+
+单卡测试保留3GB显存安全线，原始日志与最终adapter留在远端tests/outputs，完整恢复状态和中间adapter已清理。本轮双卡服务器正在运行既有评估，未进行双卡复验；八卡规模的显存和通信仍需在H800上确认。
+
+#### S02-FKL · Wrong solution
+
+按idx选择当前题的error_solution，示例question为当前题。
+
+[配置文件](../configs/training/solution_ablation/s02_wrong_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s02_wrong_fkl_qwen3_8b_100steps_8GPU.yaml
+```
+
+#### S03-FKL · Unrelated solution
+
+每个训练batch随机选择另一题的正确solution，并使用其对应question组成one-shot。
+
+[配置文件](../configs/training/solution_ablation/s03_unrelated_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s03_unrelated_fkl_qwen3_8b_100steps_8GPU.yaml
+```
+
+#### S04-FKL · Fixed solution
+
+统一使用已选候选5的完整数学题与解答，等待HTH的期望次数为33/4。
+
+[配置文件](../configs/training/solution_ablation/s04_fixed_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s04_fixed_fkl_qwen3_8b_100steps_8GPU.yaml
+```
+
+#### S05-FKL · Meaningless solution
+
+统一使用用户提供的Thursday/triangle/refrigerator问题及penguins解答。
+
+[配置文件](../configs/training/solution_ablation/s05_meaningless_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s05_meaningless_fkl_qwen3_8b_100steps_8GPU.yaml
+```
+
+#### S06-FKL · Shuffle solution
+
+随机打乱当前正确solution的短语和步骤，保留全部内容、公式及答案，配对当前question。
+
+[配置文件](../configs/training/solution_ablation/s06_shuffle_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s06_shuffle_fkl_qwen3_8b_100steps_8GPU.yaml
+```
+
+#### S07-FKL · Simple solution
+
+从GSM8K的3,241题正确解答池中随机选择question/solution；池中solution均不超过256 tokens。
+
+[配置文件](../configs/training/solution_ablation/s07_simple_fkl_qwen3_8b_100steps_8GPU.yaml)。Project=`TRA_v2`，Group=`Abalation_Solutions`。
+
+```bash
+bash scripts/start_train.sh configs/training/solution_ablation/s07_simple_fkl_qwen3_8b_100steps_8GPU.yaml
 ```

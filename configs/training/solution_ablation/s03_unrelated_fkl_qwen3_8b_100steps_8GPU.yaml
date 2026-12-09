@@ -1,0 +1,17 @@
+extends:
+  - ../fkl/qwen3_8b_100steps_8GPU.yaml
+  - ../../common/solution_ablation_fkl_8GPU.yaml
+run:
+  name: s03_unrelated_fkl_qwen3_8b_100steps_8GPU
+  group: Abalation_Solutions
+  swanlab:
+    enabled: true
+    project: TRA_v2
+  redis:
+    key_prefix: s03_unrelated_fkl_qwen3_8b_100steps_8GPU
+learner:
+  distributed:
+    master_port: 32502
+algorithm:
+  solution_ablation:
+    mode: unrelated

@@ -1,0 +1,22 @@
+extends: solution_ablation_8GPU.yaml
+run:
+  group: Abalation_Solutions
+  swanlab:
+    enabled: true
+    project: TRA_v2
+controller:
+  max_steps: 100
+  data:
+    max_response_length: 4096
+actor:
+  engine:
+    # Reserve 8K for the prompt in addition to the 16K reply budget.
+    max_model_len: 24576
+  evaluation:
+    generation:
+      max_response_length: 16384
+algorithm:
+  enable_thinking: false
+  kl_token_clip: null
+  training_sampling:
+    max_tokens: 4096
