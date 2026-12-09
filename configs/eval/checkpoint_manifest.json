@@ -1,0 +1,756 @@
+{
+  "project": "qhe/TRA_v2",
+  "source_group": "Abalation_Solutions",
+  "metric": "evaluation/aime24/avg_at_16",
+  "as_of": "2026-12-09T21:23:20+08:00",
+  "tie_break": "earliest_training_step",
+  "excluded_step_zero": true,
+  "runs": [
+    {
+      "run_id": "8moy57pu",
+      "name": "TRA_v2_03_Qwen3-8B_native_gain20_no-thinking_200steps_8gpus",
+      "group": "Qwen3-8B",
+      "state": "RUNNING",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/8moy57pu/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 30,
+        "score": 0.6854166666666667,
+        "tied_steps": [
+          30
+        ],
+        "latest_evaluated_step": 180,
+        "eligible_evaluations": 18
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 1,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_8moy57pu_step30_32K_Avg16",
+      "config": "configs/eval/checkpoints/01_8moy57pu_step30_8GPU.yaml"
+    },
+    {
+      "run_id": "jgus2wjl",
+      "name": "TRA_v2_06_Qwen3-8B_native_gain1_thinking_200steps_8gpus",
+      "group": "Qwen3-8B",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/jgus2wjl/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": true,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 20,
+        "score": 0.7583333333333333,
+        "tied_steps": [
+          20
+        ],
+        "latest_evaluated_step": 200,
+        "eligible_evaluations": 20
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 2,
+      "evaluation_run_name": "Eval_Qwen3-8B_thinking_jgus2wjl_step20_32K_Avg16",
+      "config": "configs/eval/checkpoints/02_jgus2wjl_step20_8GPU.yaml"
+    },
+    {
+      "run_id": "4hzufx5z",
+      "name": "TRA_v2_02_Qwen3-4B_native_gain20_no-thinking_200steps_8gpus",
+      "group": "Qwen3-4B",
+      "state": "ABORTED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/4hzufx5z/chart",
+      "model": "Qwen3-4B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 20,
+        "score": 0.6458333333333334,
+        "tied_steps": [
+          20
+        ],
+        "latest_evaluated_step": 90,
+        "eligible_evaluations": 9
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 3,
+      "evaluation_run_name": "Eval_Qwen3-4B_no-thinking_4hzufx5z_step20_32K_Avg16",
+      "config": "configs/eval/checkpoints/03_4hzufx5z_step20_8GPU.yaml"
+    },
+    {
+      "run_id": "nah5t84e",
+      "name": "TRA_v2_05_Qwen3-4B_native_gain1_thinking_200steps_8gpus",
+      "group": "Qwen3-4B",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/nah5t84e/chart",
+      "model": "Qwen3-4B",
+      "enable_thinking": true,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 30,
+        "score": 0.75,
+        "tied_steps": [
+          30
+        ],
+        "latest_evaluated_step": 200,
+        "eligible_evaluations": 20
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 4,
+      "evaluation_run_name": "Eval_Qwen3-4B_thinking_nah5t84e_step30_32K_Avg16",
+      "config": "configs/eval/checkpoints/04_nah5t84e_step30_8GPU.yaml"
+    },
+    {
+      "run_id": "h8fov7pa",
+      "name": "TRA_v2_01_Qwen3-1.7B_native_gain20_no-thinking_200steps_8gpus",
+      "group": "Qwen3-1.7B",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/h8fov7pa/chart",
+      "model": "Qwen3-1.7B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 40,
+        "score": 0.48541666666666666,
+        "tied_steps": [
+          40
+        ],
+        "latest_evaluated_step": 200,
+        "eligible_evaluations": 20
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 5,
+      "evaluation_run_name": "Eval_Qwen3-1.7B_no-thinking_h8fov7pa_step40_32K_Avg16",
+      "config": "configs/eval/checkpoints/05_h8fov7pa_step40_8GPU.yaml"
+    },
+    {
+      "run_id": "yi9wy3uj",
+      "name": "TRA_v2_04_Qwen3-1.7B_native_gain1_thinking_200steps_8gpus",
+      "group": "Qwen3-1.7B",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/yi9wy3uj/chart",
+      "model": "Qwen3-1.7B",
+      "enable_thinking": true,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 180,
+        "score": 0.5125,
+        "tied_steps": [
+          180
+        ],
+        "latest_evaluated_step": 200,
+        "eligible_evaluations": 20
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 6,
+      "evaluation_run_name": "Eval_Qwen3-1.7B_thinking_yi9wy3uj_step180_32K_Avg16",
+      "config": "configs/eval/checkpoints/06_yi9wy3uj_step180_8GPU.yaml"
+    },
+    {
+      "run_id": "7vvt7wqx",
+      "name": "TRA_v2_13_Olmo-3-7B-Instruct_full_only_yarn_gain20_no-thinking_200steps_8gpus",
+      "group": "Olmo-3-7B-Instruct",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/7vvt7wqx/chart",
+      "model": "Olmo-3-7B-Instruct",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 10,
+        "score": 0.6208333333333333,
+        "tied_steps": [
+          10
+        ],
+        "latest_evaluated_step": 200,
+        "eligible_evaluations": 20
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 7,
+      "evaluation_run_name": "Eval_Olmo-3-7B-Instruct_no-thinking_7vvt7wqx_step10_32K_Avg16",
+      "config": "configs/eval/checkpoints/07_7vvt7wqx_step10_8GPU.yaml"
+    },
+    {
+      "run_id": "326c3ov8",
+      "name": "s02_wrong_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/326c3ov8/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 80,
+        "score": 0.24583333333333332,
+        "tied_steps": [
+          80
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 8,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_326c3ov8_step80_32K_Avg16",
+      "config": "configs/eval/checkpoints/08_326c3ov8_step80_8GPU.yaml"
+    },
+    {
+      "run_id": "uz7cs0zp",
+      "name": "s02_wrong_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/uz7cs0zp/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 40,
+        "score": 0.7,
+        "tied_steps": [
+          40
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 9,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_uz7cs0zp_step40_32K_Avg16",
+      "config": "configs/eval/checkpoints/09_uz7cs0zp_step40_8GPU.yaml"
+    },
+    {
+      "run_id": "9m6dlt56",
+      "name": "s02_wrong_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/9m6dlt56/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 40,
+        "score": 0.7395833333333334,
+        "tied_steps": [
+          40
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 10,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_9m6dlt56_step40_32K_Avg16",
+      "config": "configs/eval/checkpoints/10_9m6dlt56_step40_8GPU.yaml"
+    },
+    {
+      "run_id": "f6vnk0vz",
+      "name": "s03_unrelated_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/f6vnk0vz/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 90,
+        "score": 0.25833333333333336,
+        "tied_steps": [
+          90
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 11,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_f6vnk0vz_step90_32K_Avg16",
+      "config": "configs/eval/checkpoints/11_f6vnk0vz_step90_8GPU.yaml"
+    },
+    {
+      "run_id": "rjsvl8xq",
+      "name": "s03_unrelated_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/rjsvl8xq/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 50,
+        "score": 0.6854166666666667,
+        "tied_steps": [
+          50
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 12,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_rjsvl8xq_step50_32K_Avg16",
+      "config": "configs/eval/checkpoints/12_rjsvl8xq_step50_8GPU.yaml"
+    },
+    {
+      "run_id": "lqh9zqr9",
+      "name": "s03_unrelated_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/lqh9zqr9/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 80,
+        "score": 0.725,
+        "tied_steps": [
+          80
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 13,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_lqh9zqr9_step80_32K_Avg16",
+      "config": "configs/eval/checkpoints/13_lqh9zqr9_step80_8GPU.yaml"
+    },
+    {
+      "run_id": "vnha02r7",
+      "name": "s04_fixed_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/vnha02r7/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 90,
+        "score": 0.27708333333333335,
+        "tied_steps": [
+          90
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 14,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_vnha02r7_step90_32K_Avg16",
+      "config": "configs/eval/checkpoints/14_vnha02r7_step90_8GPU.yaml"
+    },
+    {
+      "run_id": "pr9ynmf6",
+      "name": "s04_fixed_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/pr9ynmf6/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 50,
+        "score": 0.69375,
+        "tied_steps": [
+          50
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 15,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_pr9ynmf6_step50_32K_Avg16",
+      "config": "configs/eval/checkpoints/15_pr9ynmf6_step50_8GPU.yaml"
+    },
+    {
+      "run_id": "3d8vn0sr",
+      "name": "s04_fixed_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/3d8vn0sr/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 90,
+        "score": 0.6354166666666666,
+        "tied_steps": [
+          90
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 16,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_3d8vn0sr_step90_32K_Avg16",
+      "config": "configs/eval/checkpoints/16_3d8vn0sr_step90_8GPU.yaml"
+    },
+    {
+      "run_id": "1q14s1cc",
+      "name": "s05_meaningless_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/1q14s1cc/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 40,
+        "score": 0.2625,
+        "tied_steps": [
+          40
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 17,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_1q14s1cc_step40_32K_Avg16",
+      "config": "configs/eval/checkpoints/17_1q14s1cc_step40_8GPU.yaml"
+    },
+    {
+      "run_id": "f2giiddq",
+      "name": "s05_meaningless_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/f2giiddq/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 50,
+        "score": 0.6291666666666667,
+        "tied_steps": [
+          50
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 18,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_f2giiddq_step50_32K_Avg16",
+      "config": "configs/eval/checkpoints/18_f2giiddq_step50_8GPU.yaml"
+    },
+    {
+      "run_id": "6jxnc3hz",
+      "name": "s05_meaningless_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/6jxnc3hz/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 70,
+        "score": 0.7020833333333333,
+        "tied_steps": [
+          70,
+          80
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 19,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_6jxnc3hz_step70_32K_Avg16",
+      "config": "configs/eval/checkpoints/19_6jxnc3hz_step70_8GPU.yaml"
+    },
+    {
+      "run_id": "f9j6bod1",
+      "name": "s06_shuffle_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/f9j6bod1/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 80,
+        "score": 0.275,
+        "tied_steps": [
+          80
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 20,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_f9j6bod1_step80_32K_Avg16",
+      "config": "configs/eval/checkpoints/20_f9j6bod1_step80_8GPU.yaml"
+    },
+    {
+      "run_id": "0w76y8bx",
+      "name": "s06_shuffle_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/0w76y8bx/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 40,
+        "score": 0.66875,
+        "tied_steps": [
+          40
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 21,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_0w76y8bx_step40_32K_Avg16",
+      "config": "configs/eval/checkpoints/21_0w76y8bx_step40_8GPU.yaml"
+    },
+    {
+      "run_id": "84cjzcap",
+      "name": "s06_shuffle_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/84cjzcap/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 60,
+        "score": 0.6875,
+        "tied_steps": [
+          60
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 22,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_84cjzcap_step60_32K_Avg16",
+      "config": "configs/eval/checkpoints/22_84cjzcap_step60_8GPU.yaml"
+    },
+    {
+      "run_id": "1s63gy3a",
+      "name": "s07_simple_fkl_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/1s63gy3a/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "FKLPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 30,
+        "score": 0.26666666666666666,
+        "tied_steps": [
+          30
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 23,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_1s63gy3a_step30_32K_Avg16",
+      "config": "configs/eval/checkpoints/23_1s63gy3a_step30_8GPU.yaml"
+    },
+    {
+      "run_id": "3rnirjv8",
+      "name": "s07_simple_standard_opsd_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/3rnirjv8/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "StandardOPSDPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 60,
+        "score": 0.5416666666666666,
+        "tied_steps": [
+          60
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 24,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_3rnirjv8_step60_32K_Avg16",
+      "config": "configs/eval/checkpoints/24_3rnirjv8_step60_8GPU.yaml"
+    },
+    {
+      "run_id": "anz60r5i",
+      "name": "s07_simple_tra_v2_qwen3_8b_no-thinking_100steps_8GPU",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/anz60r5i/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "TRAV2Plugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": {
+        "step": 90,
+        "score": 0.5875,
+        "tied_steps": [
+          90
+        ],
+        "latest_evaluated_step": 100,
+        "eligible_evaluations": 10
+      },
+      "selection_reason": "best_noninitial_aime24_avg16",
+      "number": 25,
+      "evaluation_run_name": "Eval_Qwen3-8B_no-thinking_anz60r5i_step90_32K_Avg16",
+      "config": "configs/eval/checkpoints/25_anz60r5i_step90_8GPU.yaml"
+    }
+  ],
+  "unselectable": [
+    {
+      "run_id": "zz0x64n7",
+      "name": "solution_gradient_matrix_Qwen3-8B_32x8_20261209",
+      "group": "Abalation_Solutions",
+      "state": "FINISHED",
+      "url": "https://swanlab.cn/@qhe/TRA_v2/runs/zz0x64n7/chart",
+      "model": "Qwen3-8B",
+      "enable_thinking": false,
+      "plugin": "SolutionGradientMatrixPlugin",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0,
+        "enabled": true
+      },
+      "selected": null,
+      "selection_reason": "no_noninitial_aime24_avg16"
+    }
+  ]
+}

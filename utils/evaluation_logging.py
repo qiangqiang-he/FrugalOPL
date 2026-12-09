@@ -64,6 +64,10 @@ class EvaluationLogger:
             if isinstance(value, (int, float)):
                 payload['evaluation/overall/' + key] = value
         payload['evaluation/using_lora'] = int(self.policy['mode'] == 'lora')
+        source = self.config['run'].get('evaluation_source', {})
+        if source:
+            payload['evaluation/source_training_step'] = source['checkpoint_step']
+            payload['evaluation/source_aime24_avg_at_16'] = source['selection_score']
         from utils.eval import write_json
         write_json(self.output_dir / 'swanlab_metrics.json', payload)
         # Do not silently declare an evaluation successful if metric upload fails.

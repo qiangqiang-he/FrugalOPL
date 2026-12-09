@@ -1,0 +1,21 @@
+extends:
+- ../../common/evaluation_8GPU.yaml
+- ../../models/qwen3_8b.yaml
+run:
+  name: Eval_Qwen3-8B_thinking_jgus2wjl_step20_32K_Avg16
+  group: Checkpoint_Evaluation
+  output_dir: outputs/evaluation/checkpoints/jgus2wjl_step20_32K_avg16
+  swanlab:
+    enabled: true
+    project: TRA_v2
+  evaluation_source:
+    training_run_id: jgus2wjl
+    checkpoint_step: 20
+    selection_score: 0.7583333333333333
+actor:
+  lora:
+    path: /your/checkpoints/jgus2wjl/step_20/adapter_lora
+  evaluation:
+    enable_thinking: true
+algorithm:
+  enable_thinking: true

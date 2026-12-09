@@ -185,7 +185,9 @@ bash scripts/start_train.sh configs/training/tra_v2/08_qwen25_math_1p5b_native4k
 
 ## 评估脚本使用与修改
 
-默认使用8张GPU，每题生成16条回复，单卡单次最多64条rollout。五个数据集为AMC23、AIME24、AIME25、AIME26、HMMT-Feb-2025，共160题、2,560条回复。回复上限32,768 tokens，temperature=0.6、top_p=0.95、top_k=-1；长度预算还需容纳题目和聊天模板。
+默认使用8张80GB GPU，每题生成16条回复，单卡单次最多64条rollout。八个数据集为AMC23、AIME24、AIME25、AIME26、HMMT-Feb-2025、MATH500、SciBench、LogiQA2.0，共1,060题、16,960条回复。回复上限32,768 tokens，temperature=0.6、top_p=0.95、top_k=-1；长度预算还需容纳题目和聊天模板。仅SciBench采用与r2opl一致的5%相对容差判分。
+
+已通过SwanLab API选择的25个最佳检查点、来源run_name／run_id、step及逐项启动命令见[八卡检查点评估清单](checkpoint_evaluation.md)。该清单排除step 0和Phi，正式评估统一记录到TRA_v2项目的Checkpoint_Evaluation分组。
 
 评估只启动Actor，不启动训练、Teacher或Learner。默认通过tmux持久运行，使用CUDA Graph，enforce_eager=false。
 
@@ -266,7 +268,7 @@ actor:
     path: /your/project/outputs/experiment/checkpoints/step_100/adapter_lora
 ```
 
-这份配置继承八卡、五个数据集、32K回复上限和每题16条等默认设置。每换一个检查点，填写对应的actor.lora.path，并给run.name、run.output_dir设置新的名称。
+这份配置继承八卡、八个数据集、32K回复上限和每题16条等默认设置。每换一个检查点，填写对应的actor.lora.path（或export FRUGALOPL_LORA_PATH），并给run.name、run.output_dir设置新的名称。
 
 ```bash
 # 本例在YAML里指定基座路径，清除此前设置的环境变量覆盖。
@@ -325,7 +327,8 @@ algorithm:
 | 评估题数 | actor.evaluation.max_examples | null为全量；调试时可设正整数 |
 | 某数据集的题数 | actor.evaluation.datasets.数据集名.max_examples | 优先于上面的全局max_examples |
 | 保存回复正文 | actor.evaluation.save_rollouts | true |
-| SwanLab项目 | run.swanlab.project | 按项目约定使用TCDO |
+| SwanLab项目 | run.swanlab.project | TRA_v2 |
+| SwanLab分组 | run.group | Checkpoint_Evaluation |
 | SwanLab空间 | run.swanlab.workspace | qhe或对应的已有空间 |
 
 例如，将执行卡位改为双卡，只需在自己的YAML中覆盖卡位；并发和KV cache另按模型的单卡显存需求设置：
@@ -427,9 +430,9 @@ OLMo评估复用训练中的[olmo3_native_yarn.yaml](../configs/common/olmo3_nat
 | 平均长度 | 全部回复的平均生成token数，包含错误及截断回复 | evaluation/数据集/average_response_length |
 | 截断率 | 截断回复数除以总回复数 | evaluation/数据集/truncation_rate |
 
-截断回复一律判错。正确率和截断率取值为0到1。数据集键为amc23、aime24、aime25、aime26、hmmt_feb2025。
+截断回复一律判错。正确率和截断率取值为0到1。数据集键为amc23、aime24、aime25、aime26、hmmt_feb2025、math500、scibench、logiqa2。
 
-默认上传到SwanLab项目TCDO；项目、workspace、group可在run配置中指定。只上传公开参数和标量指标，逐题题目、答案与生成文本保存在执行机器上。启用在线记录时，启动前必须加载仓库外的私有凭据文件。
+默认上传到SwanLab项目TRA_v2、分组Checkpoint_Evaluation；项目、workspace、group可在run配置中指定。只上传公开参数和标量指标，逐题题目、答案与生成文本保存在执行机器上。启用在线记录时，启动前必须加载仓库外的私有凭据文件。
 
 输出目录包含summary.json、details.json、逐批rollouts，以及swanlab_run.json和swanlab_metrics.json。summary同时标明base或lora模式；LoRA结果包含adapter指纹。SwanLab上报失败会使任务报错，已生成的本地结果仍然保存。
 

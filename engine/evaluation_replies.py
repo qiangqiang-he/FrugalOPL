@@ -195,7 +195,8 @@ def run_offline_reply_pool(config, tasks):
                 trajectory = {key: value[first:stop] for key, value in merged.items()}
                 trajectory["prompt_indices"] = torch.as_tensor(trajectory["prompt_indices"]) - question_offset
                 questions = build_question_results(task["records"], trajectory, rollouts_per_prompt=replies,
-                    save_rollouts=options.get("save_rollouts", False), start_index=task["record_offset"])
+                    save_rollouts=options.get("save_rollouts", False), start_index=task["record_offset"],
+                    data_source=str(task["dataset_name"]))
                 for q, question in enumerate(questions):
                     for sample, rollout in enumerate(question["rollouts"]):
                         rollout["actor_gpu_id"] = gpu_ids[((question_offset + q) * replies + sample) % len(gpu_ids)]

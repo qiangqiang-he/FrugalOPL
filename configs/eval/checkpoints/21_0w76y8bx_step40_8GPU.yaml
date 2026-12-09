@@ -1,0 +1,21 @@
+extends:
+- ../../common/evaluation_8GPU.yaml
+- ../../models/qwen3_8b.yaml
+run:
+  name: Eval_Qwen3-8B_no-thinking_0w76y8bx_step40_32K_Avg16
+  group: Checkpoint_Evaluation
+  output_dir: outputs/evaluation/checkpoints/0w76y8bx_step40_32K_avg16
+  swanlab:
+    enabled: true
+    project: TRA_v2
+  evaluation_source:
+    training_run_id: 0w76y8bx
+    checkpoint_step: 40
+    selection_score: 0.66875
+actor:
+  lora:
+    path: /your/checkpoints/0w76y8bx/step_40/adapter_lora
+  evaluation:
+    enable_thinking: false
+algorithm:
+  enable_thinking: false

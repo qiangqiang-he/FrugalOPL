@@ -121,7 +121,8 @@ rm -f -- "${status_path}"
 python_dir="$(dirname -- "${python_bin}")"
 runtime_variables=(CONDA_PREFIX CUDA_HOME CUDA_PATH LD_LIBRARY_PATH
     TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR TORCH_EXTENSIONS_DIR
-    VLLM_CACHE_ROOT HF_HOME CUDA_CACHE_PATH TORCH_HOME CUDA_VISIBLE_DEVICES FRUGALOPL_MODEL_PATH)
+    VLLM_CACHE_ROOT HF_HOME CUDA_CACHE_PATH TORCH_HOME CUDA_VISIBLE_DEVICES FRUGALOPL_MODEL_PATH
+    FRUGALOPL_LORA_PATH FRUGALOPL_TRAIN_CONFIG)
 evaluation_environment=(env)
 for runtime_variable in "${runtime_variables[@]}"; do
     if [[ ! -v "${runtime_variable}" ]]; then

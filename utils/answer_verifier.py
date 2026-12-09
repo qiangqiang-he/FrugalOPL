@@ -440,6 +440,41 @@ def verify_response_answers(
     ]
 
 
+def _scibench_numeric_value(answer: object) -> float | None:
+    """Match qiangqiang-he/r2opl's scalar parsing (commit 1d3e04f)."""
+    value = _repair(answer).replace(',', '').strip()
+    candidates = [value]
+    if value.split():
+        candidates.append(value.split()[0])
+    for candidate in candidates:
+        try:
+            parsed = float(candidate)
+            if math.isfinite(parsed):
+                return parsed
+        except ValueError:
+            continue
+    return None
+
+
+def verify_scibench_response_answer(response: str, answer: str) -> float:
+    """Same 5% relative tolerance as the user's r2opl SciBench evaluator."""
+    prediction, valid_format = extract_final_answer(response)
+    if not valid_format:
+        return 0.0
+    predicted = _scibench_numeric_value(prediction)
+    target = _scibench_numeric_value(answer)
+    if predicted is None or target is None:
+        return 0.0
+    return float(math.isclose(predicted, target, rel_tol=0.05))
+
+
+def verify_dataset_response_answer(response: str, answer: str, data_source: str) -> float:
+    """Only SciBench uses approximate numerical grading."""
+    if str(data_source).strip().casefold() == 'scibench':
+        return verify_scibench_response_answer(response, answer)
+    return verify_response_answer(response, answer)
+
+
 __all__ = [
     "answers_equivalent",
     "choice_labels",
@@ -449,4 +484,6 @@ __all__ = [
     "inspect_answer_format",
     "verify_response_answer",
     "verify_response_answers",
+    "verify_dataset_response_answer",
+    "verify_scibench_response_answer",
 ]

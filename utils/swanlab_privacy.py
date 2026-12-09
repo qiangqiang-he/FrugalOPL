@@ -37,7 +37,7 @@ _LABEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.+ -]{0,159}\Z')
 _PRIVATE_KEY = re.compile(r'(?:^|[_./-])(?:path|dir|directory|hostname|username|password|secret|credential|api_key|apikey|access_token|auth_token|url|uri|address|host|ip)(?:$|[_./-])', re.I)
 _IP = re.compile(r'(?:\d{1,3}\.){3}\d{1,3}')
 _PUBLIC_DATASETS = frozenset({'amc23', 'aime24', 'aime25', 'aime26', 'hmmt_feb2025',
-                              'gsm8k', 'openthoughts_math30k', 'openthoughts_math_27K'})
+                              'gsm8k', 'math500', 'scibench', 'logiqa2', 'openthoughts_math30k', 'openthoughts_math_27K'})
 PRIVATE_ERROR = 'Detailed error information is retained in local logs.'
 
 
@@ -115,6 +115,21 @@ def public_config(config: Mapping) -> dict:
         ids = _get(config, (component,)).get('gpu_ids')
         if isinstance(ids, (list, tuple)):
             result.setdefault(component, {})['gpu_count'] = len(ids)
+    source = _get(config, ('run', 'evaluation_source'))
+    if source:
+        public_source = {}
+        for key in ('checkpoint_step', 'selection_score'):
+            value = source.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                public_source[key] = value
+        identifier = source.get('training_run_id')
+        if isinstance(identifier, str) and re.fullmatch(r'[A-Za-z0-9_-]{6,64}', identifier):
+            public_source['training_run_id'] = identifier
+        for key in ('adapter_sha256', 'source_config_sha256'):
+            value = source.get(key)
+            if isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value):
+                public_source[key] = value
+        result.setdefault('run', {})['evaluation_source'] = public_source
     evaluations = _get(config, ('controller', 'data')).get('eval')
     if evaluations is None:
         offline = _get(config, ('actor', 'evaluation')).get('datasets', {})

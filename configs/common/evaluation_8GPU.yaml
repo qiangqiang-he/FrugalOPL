@@ -1,4 +1,5 @@
 run:
+  group: Checkpoint_Evaluation
   seed: 42
   prompts:
     evaluation: KL_OPSD_STUDENT_PROMPT
@@ -14,7 +15,7 @@ run:
       alpha: 128
   swanlab:
     enabled: true
-    project: TCDO
+    project: TRA_v2
     workspace: qhe
     mode: online
 actor:
@@ -56,3 +57,9 @@ actor:
         path: data/AIME-2026.json
       hmmt_feb2025:
         path: data/HMMT-Feb-2025.json
+      math500:
+        path: data/MATH500.json
+      scibench:
+        path: data/SciBench.json
+      logiqa2:
+        path: data/LogiQA2.0.json

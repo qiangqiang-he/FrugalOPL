@@ -1,0 +1,14 @@
+project: qhe/TRA_v2
+group: Abalation_Solutions
+metric: evaluation/aime24/avg_at_16
+exclude_step_zero: true
+tie_break: earliest_training_step
+explicit_runs:
+  8moy57pu: {model: Qwen3-8B, enable_thinking: false}
+  jgus2wjl: {model: Qwen3-8B, enable_thinking: true}
+  4hzufx5z: {model: Qwen3-4B, enable_thinking: false}
+  nah5t84e: {model: Qwen3-4B, enable_thinking: true}
+  h8fov7pa: {model: Qwen3-1.7B, enable_thinking: false}
+  yi9wy3uj: {model: Qwen3-1.7B, enable_thinking: true}
+  7vvt7wqx: {model: Olmo-3-7B-Instruct, enable_thinking: false}
+excluded_runs: [abbj75al]

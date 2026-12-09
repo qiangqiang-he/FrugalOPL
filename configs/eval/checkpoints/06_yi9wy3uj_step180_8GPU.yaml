@@ -1,0 +1,21 @@
+extends:
+- ../../common/evaluation_8GPU.yaml
+- ../../models/qwen3_1p7b.yaml
+run:
+  name: Eval_Qwen3-1.7B_thinking_yi9wy3uj_step180_32K_Avg16
+  group: Checkpoint_Evaluation
+  output_dir: outputs/evaluation/checkpoints/yi9wy3uj_step180_32K_avg16
+  swanlab:
+    enabled: true
+    project: TRA_v2
+  evaluation_source:
+    training_run_id: yi9wy3uj
+    checkpoint_step: 180
+    selection_score: 0.5125
+actor:
+  lora:
+    path: /your/checkpoints/yi9wy3uj/step_180/adapter_lora
+  evaluation:
+    enable_thinking: true
+algorithm:
+  enable_thinking: true

@@ -37,7 +37,7 @@ _MODULE_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(_MODULE_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_MODULE_PROJECT_ROOT))
 
-from utils.answer_verifier import extract_final_answer, verify_response_answer
+from utils.answer_verifier import extract_final_answer, verify_response_answer, verify_dataset_response_answer
 
 
 # Standalone evaluation and training evaluation share the 64-rollout call cap.
@@ -129,7 +129,56 @@ def load_evaluation_config(path: str | Path) -> dict[str, object]:
         if not model_path.is_dir():
             raise FileNotFoundError('FRUGALOPL_MODEL_PATH directory does not exist.')
         config.setdefault('run', {}).setdefault('policy', {})['model_name_or_path'] = str(model_path)
+    adapter_override = os.environ.get('FRUGALOPL_LORA_PATH')
+    if adapter_override is not None:
+        if not adapter_override.strip():
+            raise ValueError('FRUGALOPL_LORA_PATH must name a LoRA adapter directory; an empty override is not a base-model request.')
+        config.setdefault('actor', {}).setdefault('lora', {})['path'] = str(Path(adapter_override).expanduser().resolve())
+    _check_training_evaluation_consistency(config)
     return config
+
+
+def _check_training_evaluation_consistency(config):
+    """Compare available source metadata before CUDA startup, preserving native RoPE."""
+    source = config.get('run', {}).get('evaluation_source')
+    if not source:
+        return
+    explicit = os.environ.get('FRUGALOPL_TRAIN_CONFIG')
+    path = None
+    if explicit is not None:
+        if not explicit.strip():
+            raise ValueError('FRUGALOPL_TRAIN_CONFIG must name a training YAML or merged_config.json.')
+        path = Path(explicit).expanduser().resolve()
+        if not path.is_file():
+            raise FileNotFoundError('Source training configuration does not exist.')
+    else:
+        adapter = config.get('actor', {}).get('lora', {}).get('path')
+        if adapter and '/your/' not in str(adapter):
+            for parent in list(Path(adapter).expanduser().resolve().parents)[:5]:
+                candidate = parent / 'merged_config.json'
+                if candidate.is_file():
+                    path = candidate
+                    break
+    if path is None:
+        return
+    if path.suffix == '.json':
+        training = json.loads(path.read_bytes())
+    else:
+        from engine.actor import load_merged_config
+        training = load_merged_config(path)
+    policy = training.get('run', {}).get('policy', {})
+    expected = config['run']['policy']
+    if policy.get('olmo3_full_attention_yarn', False) != expected.get('olmo3_full_attention_yarn', False):
+        raise ValueError('Source training and evaluation disagree on full-attention-only OLMo YaRN.')
+    position_keys = ('max_position_embeddings', 'original_max_position_embeddings', 'sliding_window',
+                     'rope_parameters', 'rope_scaling', 'partial_rotary_factor', 'rope_theta')
+    for key in position_keys:
+        if policy.get('hf_overrides', {}).get(key) != expected.get('hf_overrides', {}).get(key):
+            raise ValueError('Source training and evaluation disagree on positional encoding: ' + key)
+    mode = training.get('algorithm', {}).get('enable_thinking', False)
+    if mode != config['actor']['evaluation'].get('enable_thinking', False):
+        raise ValueError('Source training and evaluation thinking modes disagree.')
+    config['run']['source_training_config_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _resolve_input_path(path_value: object, *, config_path: Path | None) -> Path:
@@ -404,6 +453,7 @@ def build_question_results(
     rollouts_per_prompt: int,
     save_rollouts: bool,
     start_index: int = 0,
+    data_source: str = '',
 ) -> list[dict[str, object]]:
     """Attach verifier results to one Actor trajectory without framework state.
 
@@ -453,7 +503,7 @@ def build_question_results(
                 f"the batch of {len(normalized_records)} records."
             )
         record = normalized_records[prompt_index]
-        score = 0.0 if was_truncated else float(verify_response_answer(response, str(record["answer"])))
+        score = 0.0 if was_truncated else float(verify_dataset_response_answer(response, str(record["answer"]), data_source))
         boxed_answer, format_valid = extract_final_answer(response)
         rollout: dict[str, object] = {
             "rollout_index": len(grouped[prompt_index]),
@@ -832,6 +882,7 @@ def execute_actor_tasks(
                 rollouts_per_prompt=rollouts_per_prompt,
                 save_rollouts=save_rollouts,
                 start_index=int(task["record_offset"]),
+                data_source=str(task['dataset_name']),
             )
             # Persist each completed batch before accepting more results. A
             # disconnect or later failure cannot lose already generated text.
@@ -1013,6 +1064,7 @@ def _run_evaluation_impl(
                 rollouts_per_prompt=rollouts_per_prompt,
                 save_rollouts=save_rollouts,
                 start_index=int(task["record_offset"]),
+                data_source=str(task['dataset_name']),
             )
         stored_results = details["question_results"]
         assert isinstance(stored_results, list)
@@ -1066,6 +1118,8 @@ def _prepare_evaluation_policy(config):
     model = config['run']['policy']['model_name_or_path']
     path = lora.get('path')
     if path is None or path == '':
+        if config.get('run', {}).get('evaluation_source'):
+            raise ValueError('A selected-checkpoint evaluation requires a LoRA adapter; base fallback is forbidden.')
         lora['path'] = None
         return dict(mode='base', base_model_name_or_path=model)
     if not isinstance(path, str) or not path.strip():
@@ -1100,6 +1154,10 @@ def run_evaluation(config, *, config_path=None):
     from utils.evaluation_logging import EvaluationLogger
     runtime = copy.deepcopy(_as_mapping(config, 'evaluation config'))
     policy = _prepare_evaluation_policy(runtime)
+    if runtime['run'].get('evaluation_source'):
+        runtime['run']['evaluation_source']['adapter_sha256'] = policy['adapter_sha256']
+        if runtime['run'].get('source_training_config_sha256'):
+            runtime['run']['evaluation_source']['source_config_sha256'] = runtime['run']['source_training_config_sha256']
     source_hashes = {}
     for name, options in _as_mapping(runtime['actor']['evaluation'].get('datasets'), 'actor.evaluation.datasets').items():
         source = _resolve_input_path(options.get('path'), config_path=Path(config_path) if config_path else None)
@@ -1112,6 +1170,9 @@ def run_evaluation(config, *, config_path=None):
         logger.start()
         summary, details = _run_evaluation_impl(runtime, config_path=config_path)
         summary['policy'] = policy
+        if runtime['run'].get('evaluation_source'):
+            summary['evaluation_source'] = copy.deepcopy(runtime['run']['evaluation_source'])
+            summary['source_training_config_verified'] = 'source_training_config_sha256' in runtime['run']
         for name, digest in source_hashes.items():
             summary['datasets'][name]['source_sha256'] = digest
         write_json(output_dir / 'summary.json', summary)

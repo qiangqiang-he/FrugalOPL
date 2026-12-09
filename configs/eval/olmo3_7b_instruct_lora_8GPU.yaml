@@ -1,7 +1,7 @@
 extends: olmo3_7b_instruct_8GPU.yaml
 run:
-  name: Eval_Olmo-3-7B-Instruct_lora_full_only_yarn_5bench_avg16_8GPU
-  output_dir: outputs/evaluation/olmo3_7b_instruct_lora_5bench_avg16
+  name: Eval_Olmo-3-7B-Instruct_lora_full_only_yarn_8bench_avg16_8GPU
+  output_dir: outputs/evaluation/olmo3_7b_instruct_lora_8bench_avg16
 actor:
   lora:
     path: /your/checkpoints/step_N/adapter_lora
