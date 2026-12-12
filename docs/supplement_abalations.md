@@ -5,7 +5,7 @@
 ## 统一设置
 
 - 全部使用TRA_v2、No thinking；教师为冻结的初始学生模型加特权参考solution。除02–07外，参考为当前问题的正确solution。
-- 每组训练100步，训练集为`data/openthoughts_math_27K.json`；训练prompt上限8192、训练回复上限8192；学习率2e-5、LoRA rank64/alpha128、clip=4、tau=100。
+- 每组训练100步，训练集为`data/openthoughts_math_27K.json`；训练prompt上限8192、训练回复上限4096；学习率2e-5、LoRA rank64/alpha128、clip=4、tau=100。
 - 每个全局batch为32题×8回复，共256条rollouts；Actor和Learner都使用显式GPU0–7，每卡共卡，`max_inflight_batches: 1`。生成1个batch后训练1次，完成后再生成下一个batch；不做Actor/Learner重叠、训练预取或4-batch波次。
 - 训练temperature=1.0、top_p=1.0。vLLM的`enforce_eager`始终为false，允许CUDA Graph。
 - 01–10：Gain=20，完全关闭初始、周期和最终评估，评估数据列表为空。

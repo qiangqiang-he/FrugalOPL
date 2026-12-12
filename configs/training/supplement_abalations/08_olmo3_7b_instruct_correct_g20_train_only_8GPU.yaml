@@ -84,7 +84,7 @@ controller:
       drop_missing_answer: true
     eval: []
     max_prompt_length: 8192
-    max_response_length: 8192
+    max_response_length: 4096
   evaluation_stop: null
 actor:
   gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
@@ -164,7 +164,7 @@ algorithm:
     temperature: 1.0
     top_p: 1.0
     top_k: -1
-    max_tokens: 8192
+    max_tokens: 4096
     n: 8
     seed: 42
   solution_ablation: null

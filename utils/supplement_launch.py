@@ -53,10 +53,10 @@ def validate_config(config):
         raise ValueError('Supplement experiments require GPUs0-7 and one serial shared batch.')
     if cfg['controller']['train_prompt_batch_size'] != 32 or algorithm['training_sampling']['n'] != 8:
         raise ValueError('Each supplement batch must contain32 questions times8 replies.')
-    if cfg['controller']['max_steps'] != 100 or cfg['controller']['data']['max_response_length'] != 8192:
-        raise ValueError('Supplement training uses100 updates and at most8192 reply tokens.')
-    if algorithm['training_sampling']['max_tokens'] != 8192 or algorithm['enable_thinking'] is not False:
-        raise ValueError('Supplement training requires8192 reply tokens and No thinking.')
+    if cfg['controller']['max_steps'] != 100 or cfg['controller']['data']['max_response_length'] != 4096:
+        raise ValueError('Supplement training uses100 updates and at most4096 reply tokens.')
+    if algorithm['training_sampling']['max_tokens'] != 4096 or algorithm['enable_thinking'] is not False:
+        raise ValueError('Supplement training requires4096 reply tokens and No thinking.')
     if (algorithm['training_sampling']['temperature'], algorithm['training_sampling']['top_p']) != (1., 1.):
         raise ValueError('Training temperature and top_p must both be1.')
     if (run['swanlab']['enabled'], run['swanlab']['mode'], run['swanlab']['project'],
