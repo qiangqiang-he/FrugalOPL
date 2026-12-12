@@ -12,6 +12,21 @@ TRA_V2_KEYS = (
 )
 
 
+@torch.no_grad()
+def teacher_student_forward_kl(student_logits, teacher_logits):
+    """Exact full-vocabulary KL(Teacher || Student), in nats per token.
+
+    This detached diagnostic uses the raw frozen privileged Teacher, never
+    the moving TRA target or a renormalized top-k approximation.
+    """
+    if student_logits.shape != teacher_logits.shape:
+        raise ValueError('Teacher and Student logits must have identical shapes.')
+    dtype = torch.float64 if student_logits.dtype == torch.float64 else torch.float32
+    log_teacher = teacher_logits.to(dtype).log_softmax(-1)
+    log_student = student_logits.detach().to(dtype).log_softmax(-1)
+    return (log_teacher.exp() * (log_teacher - log_student)).sum(-1)
+
+
 def positive_number(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a positive finite number.")

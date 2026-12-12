@@ -1,0 +1,165 @@
+# Self-contained 8-GPU TRA_v2 supplement. Launch with the documented model export.
+eval_interval: 0
+save_ckpt_interval: 0
+save_question_accuracy: false
+run:
+  name: SUPP_02_qwen3_8b_incorrect_g20_train_only_8GPU
+  group: Supplement_Abalations
+  seed: 42
+  supplement_id: 2
+  supplement_model: Qwen3-8B
+  supplement_track: solution
+  supplement_solution: incorrect
+  prompts:
+    train: KL_OPSD_STUDENT_PROMPT
+    evaluation: KL_OPSD_STUDENT_PROMPT
+  storage:
+    output_root: outputs
+    lora_adapter_root: /dev/shm/heqiangqiang_Supplement_Abalations/SUPP_02_qwen3_8b_incorrect_g20_train_only_8GPU
+  swanlab:
+    enabled: true
+    project: TRA_v2
+    workspace: qhe
+    public: true
+    mode: online
+  redis:
+    url: redis://127.0.0.1:6379/0
+    clear_run_keys_on_start: true
+    serializer: pickle
+    key_prefix: SUPP_02_qwen3_8b_incorrect_g20_train_only_8GPU
+  runtime:
+    process_start_method: spawn
+    minimum_free_gpu_memory_gb: 0
+    pause_on_cuda_oom_only: false
+    restart:
+      enabled: false
+      worker_restart_delay_sec: 5
+      manager_poll_interval_sec: 2
+  policy:
+    model_name_or_path: Qwen/Qwen3-8B
+    dtype: bfloat16
+    trust_remote_code: false
+    olmo3_full_attention_yarn: false
+    hf_overrides: {}
+    lora:
+      enabled: true
+      rank: 64
+      alpha: 128
+      dropout: 0.0
+      target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+pipeline:
+  - id: controller
+    class: Controller
+  - id: actor
+    class: Actor
+    plugin_hook: collect_actor_signals
+    cpu_offload: false
+  - id: learner
+    class: Learner
+    plugin_hook: collect_learner_signals
+    objective_fn: compute_objective
+    cpu_offload: false
+controller:
+  max_steps: 100
+  max_inflight_batches: 1
+  train_prompt_batch_size: 32
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  queue_poll_timeout_sec: 1
+  data:
+    train:
+      name: openthoughts_math_27K
+      path: data/openthoughts_math_27K.json
+      drop_missing_answer: true
+    eval: []
+    max_prompt_length: 8192
+    max_response_length: 8192
+  evaluation_stop: null
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    tensor_parallel_size: 1
+    enforce_eager: false
+    max_model_len: 40960
+    gpu_memory_utilization: 0.60
+    max_num_seqs: 32
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    sleep_engine_after_turn: true
+    sleep_level: 1
+    collect_timeout_sec: 0.03
+    logprobs:
+      default: 0
+      max: 16
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 8, 16, 32]
+
+  lora:
+    enabled: true
+    max_rank: 64
+  evaluation:
+    enabled: false
+    before_training: false
+    distribute_replies: true
+    work_stealing: true
+    max_examples: null
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    save_rollouts: false
+    save_adapter_snapshots: false
+    generation:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      max_response_length: 32768
+      seed: 42
+learner:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  max_sequence_length: 16384
+  distributed:
+    backend: nccl
+    master_addr: 127.0.0.1
+    master_port: 32602
+    timeout_sec: 3600
+  execution:
+    gradient_checkpointing: true
+    clip_grad_norm: 0.1
+  optimizer:
+    type: adamw
+    lr: 2.0e-5
+    betas: [0.9, 0.999]
+    eps: 1.0e-8
+    weight_decay: 0.0
+  scheduler:
+    type: constant
+  checkpoint:
+    save_initial: false
+    save_training_state: false
+    max_keep: 1
+algorithm:
+  plugin: TRAV2Plugin
+  algo_name: tra_v2
+  kl_top_k: 256
+  loss_aggregation: token
+  enable_thinking: false
+  self_shot_format: conversation
+  teacher_sync_interval: -1
+  kl_temperature: 1.0
+  kl_token_clip: null
+  tra_v2_clip: 4.0
+  tra_v2_gain: 20.0
+  tra_v2_tau: 100.0
+  training_sampling:
+    temperature: 1.0
+    top_p: 1.0
+    top_k: -1
+    max_tokens: 8192
+    n: 8
+    seed: 42
+  solution_ablation:
+    mode: wrong
+    train_pool_path: data/openthoughts_math_27K.json
+    error_solution_path: data/openthoughts_math_error_solutions_27K.json
+    simple_pool_path: data/GSM8K_train.json
+    cases_path: configs/ablations/solution_cases.yaml

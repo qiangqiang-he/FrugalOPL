@@ -80,6 +80,20 @@ def _mapping(value: object, path: str) -> dict[str, object]:
     return dict(value)
 
 
+def apply_controller_environment(config: dict[str, object]) -> dict[str, object]:
+    """Apply the optional server-local Redis endpoint before workers are built."""
+    if 'FRUGALOPL_REDIS_URL' in os.environ:
+        url = os.environ['FRUGALOPL_REDIS_URL'].strip()
+        if not url.startswith(('redis://', 'rediss://', 'unix://')):
+            raise ValueError('FRUGALOPL_REDIS_URL must be a nonempty Redis URL.')
+        run = _mapping(config.get('run'), 'run')
+        redis = _mapping(run.get('redis', {}), 'run.redis')
+        redis['url'] = url
+        run['redis'] = redis
+        config['run'] = run
+    return config
+
+
 def _load_evaluation_datasets(value: object) -> dict[str, list[dict[str, object]]]:
     """Load named training-time evaluation datasets in configuration order."""
 
@@ -159,7 +173,7 @@ class Controller:
         if not callable(plugin_factory):
             raise TypeError("plugin_factory must be callable.")
 
-        self.config: dict[str, object] = copy.deepcopy(dict(config))
+        self.config: dict[str, object] = apply_controller_environment(copy.deepcopy(dict(config)))
         self.save_question_accuracy = self.config.get("save_question_accuracy", False)
         if not isinstance(self.save_question_accuracy, bool):
             raise ValueError("save_question_accuracy must be a boolean.")
@@ -195,6 +209,9 @@ class Controller:
         self.actor_max_batches_per_turn = self.scheduling.actor_batches_per_wave
         self._active_round_id = 0
         evaluation_cfg = _mapping(self.actor_cfg.get("evaluation", {}), "actor.evaluation")
+        self.save_evaluation_adapter_snapshots = evaluation_cfg.get('save_adapter_snapshots', True)
+        if not isinstance(self.save_evaluation_adapter_snapshots, bool):
+            raise ValueError('actor.evaluation.save_adapter_snapshots must be boolean.')
         if not isinstance(evaluation_cfg.get("distribute_replies", False), bool):
             raise ValueError("actor.evaluation.distribute_replies must be boolean.")
         self.prefetch_train_during_evaluation = self.controller_cfg.get("prefetch_train_during_evaluation", False)
@@ -650,6 +667,14 @@ class Controller:
 
         source = self._published_adapter_source(history_item)
         self._validate_complete_peft_adapter(source, label="Published Learner LoRA adapter")
+
+        if not getattr(self, 'save_evaluation_adapter_snapshots', True):
+            # A serial evaluation boundary holds the current published adapter
+            # fixed until all evaluation requests complete. Reuse its temporary
+            # path when the run explicitly requests no retained model snapshots.
+            if self.scheduling.overlap or self.max_inflight_batches != 1:
+                raise ValueError('Transient evaluation adapters require one serial in-flight batch.')
+            return source
 
         destination = self.output_dir / "eval_adapters" / f"step_{completed_steps}"
         if destination.exists():

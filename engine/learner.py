@@ -512,6 +512,11 @@ class Learner:
         self.save_initial_checkpoint = self.checkpoint_cfg.get("save_initial", False)
         if not isinstance(self.save_initial_checkpoint, bool):
             raise ValueError("learner.checkpoint.save_initial must be a boolean.")
+        self.save_training_state = self.checkpoint_cfg.get('save_training_state', True)
+        if not isinstance(self.save_training_state, bool):
+            raise ValueError('learner.checkpoint.save_training_state must be boolean.')
+        if not self.save_training_state and (self.save_initial_checkpoint or self.config.get('save_ckpt_interval', 0)):
+            raise ValueError('Disabling training state requires no initial or periodic checkpoints.')
         if "interval_steps" in self.checkpoint_cfg:
             raise ValueError("learner.checkpoint.interval_steps is unsupported; use top-level save_ckpt_interval.")
         self.save_ckpt_interval = self.config.get("save_ckpt_interval", 0)
@@ -1934,7 +1939,7 @@ class Learner:
         not coexist with the Student logits or persist until backward.
         """
         from torch.utils.checkpoint import checkpoint
-        from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values
+        from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values, teacher_student_forward_kl
         if not self.lora_enabled or self.teacher_sync_interval != -1 or not torch.is_grad_enabled():
             raise ValueError('TRA_v2 requires LoRA gradients and frozen base/Teacher.')
         module = self._module()
@@ -1975,8 +1980,21 @@ class Learner:
             module.train()
             current = hidden(ordinary)
             values = checkpoint(score, current, reference, privileged, use_reentrant=False)
-            return {key: value if key == TRA_V2_KEYS[0] else value.detach()
-                    for key, value in zip(TRA_V2_KEYS, values, strict=True)}
+            result = {key: value if key == TRA_V2_KEYS[0] else value.detach()
+                      for key, value in zip(TRA_V2_KEYS, values, strict=True)}
+            # Bound diagnostic head memory independently of response length.
+            # Reuse the aligned hidden states; no extra decoder forward and
+            # no diagnostic gradient or change to the training objective.
+            diagnostic = []
+            with torch.no_grad():
+                for start in range(0, length, 32):
+                    student_logits = head(current[:, start:start + 32].detach())
+                    with self._disable_lora(module):
+                        teacher_logits = head(privileged[:, start:start + 32])
+                    diagnostic.append(teacher_student_forward_kl(student_logits, teacher_logits))
+                    del student_logits, teacher_logits
+            result['teacher_student_forward_kl'] = torch.cat(diagnostic, dim=1)
+            return result
         finally:
             module.train(prior)
 
@@ -3205,24 +3223,25 @@ class Learner:
             save(str(temporary_adapter), selected_adapters=["default"])
         else:
             save(str(temporary_adapter))
-        state_dir = temporary_dir / "state"
-        state_dir.mkdir(parents=True, exist_ok=True)
-        state: dict[str, object] = {"global_step": self.global_step}
-        state["rng"] = {"python": random.getstate(), "torch": torch.get_rng_state()}
-        if self.device.type == "cuda":
-            state["rng"]["cuda"] = torch.cuda.get_rng_state(self.device)
-        optimizer = getattr(self.model_engine, "optimizer", None) if self.model_engine is not None else None
-        optimizer = optimizer or self.optimizer
-        state_dict = getattr(optimizer, "state_dict", None)
-        if callable(state_dict):
-            state["optimizer"] = state_dict()
-        scheduler_state = getattr(self.lr_scheduler, "state_dict", None)
-        if callable(scheduler_state):
-            state["scheduler"] = scheduler_state()
-        algorithm_state = self._algorithm_checkpoint_state()
-        if algorithm_state is not None:
-            state["algorithm_state"] = algorithm_state
-        torch.save(state, state_dir / "trainer_state.pt")
+        if self.save_training_state:
+            state_dir = temporary_dir / "state"
+            state_dir.mkdir(parents=True, exist_ok=True)
+            state: dict[str, object] = {"global_step": self.global_step}
+            state["rng"] = {"python": random.getstate(), "torch": torch.get_rng_state()}
+            if self.device.type == "cuda":
+                state["rng"]["cuda"] = torch.cuda.get_rng_state(self.device)
+            optimizer = getattr(self.model_engine, "optimizer", None) if self.model_engine is not None else None
+            optimizer = optimizer or self.optimizer
+            state_dict = getattr(optimizer, "state_dict", None)
+            if callable(state_dict):
+                state["optimizer"] = state_dict()
+            scheduler_state = getattr(self.lr_scheduler, "state_dict", None)
+            if callable(scheduler_state):
+                state["scheduler"] = scheduler_state()
+            algorithm_state = self._algorithm_checkpoint_state()
+            if algorithm_state is not None:
+                state["algorithm_state"] = algorithm_state
+            torch.save(state, state_dir / "trainer_state.pt")
         os.replace(temporary_dir, final_dir)
         # Preserve scheduled training state before temporary publications can
         # be pruned. This schedule is independent of Actor evaluation.
