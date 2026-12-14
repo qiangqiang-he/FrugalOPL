@@ -1633,6 +1633,10 @@ class Controller:
             return result
 
         try:
+            # Commit the initial cursor before Learner can publish step_0.
+            # Interrupting model startup or a long baseline evaluation must
+            # not leave checkpoints with no durable Controller summary.
+            self._write_progress(started=started, completed_steps=completed_steps)
             # Learner first means an Actor can hand off its initial trajectory
             # as soon as vLLM becomes ready instead of filling an orphan queue.
             learner_manager.start()

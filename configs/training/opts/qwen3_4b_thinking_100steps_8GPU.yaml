@@ -1,0 +1,11 @@
+extends: ../../common/opts_8GPU.yaml
+run:
+  name: opts_Qwen3-4B_thinking_G20_tau50_100steps_8GPU
+  group: Qwen3
+  policy:
+    model_name_or_path: /models/Qwen3-4B
+  redis:
+    key_prefix: opts_qwen3_4b_thinking_g20_tau50
+learner:
+  distributed:
+    master_port: 31804

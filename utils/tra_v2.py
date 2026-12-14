@@ -78,8 +78,8 @@ def prepare_reference(base_logits, teacher_logits, *, top_k: int):
 
 
 @torch.no_grad()
-def target_distribution(reference_scores, teacher_scores, *, amplitude: float, clip: float = 4.):
-    """u = softmax(log(p0) + a * clip(log(p0)-log(q), -C, C)).
+def target_distribution(reference_scores, teacher_scores, *, amplitude: float, clip: float = 4., direction: int = 1):
+    """Signed log ray; direction=-1 interpolates toward and beyond Teacher.
 
     p0 and q normalize on the frozen union support, as in the research
     prototype. Work directly from logits in log space: exp/log round trips,
@@ -88,22 +88,24 @@ def target_distribution(reference_scores, teacher_scores, *, amplitude: float, c
     clip = positive_number(clip, 'tra_v2_clip')
     if not math.isfinite(amplitude) or amplitude < 0:
         raise ValueError("TRA_v2 amplitude must be finite and nonnegative.")
+    if type(direction) is not int or direction not in (-1, 1):
+        raise ValueError('TRA_v2 direction must be the integer -1 or 1.')
     dtype = torch.float64 if reference_scores.dtype == torch.float64 else torch.float32
     log_p = reference_scores.detach().to(dtype).log_softmax(-1)
     log_q = teacher_scores.detach().to(dtype).log_softmax(-1)
     valid = torch.isfinite(log_p)
     contrast = log_p.masked_fill(~valid, 0) - log_q.masked_fill(~valid, 0)
-    direction = contrast.clamp(-clip, clip)
-    log_target = (log_p + amplitude * direction).log_softmax(-1)
-    return log_target.exp(), log_target, log_p, direction, (contrast.abs() > clip) & valid
+    ray = contrast.clamp(-clip, clip)
+    log_target = (log_p + direction * amplitude * ray).log_softmax(-1)
+    return log_target.exp(), log_target, log_p, ray, (contrast.abs() > clip) & valid
 
 
-def token_values(student_logits, *, amplitude: float, clip: float, indices, valid,
+def token_values(student_logits, *, amplitude: float, clip: float, indices, valid, direction: int = 1,
                  reference_scores, teacher_scores, reference_log_mass, reference_log_other):
     selected, log_mass, log_other = vocabulary_partition(student_logits, indices, valid)
     log_student = selected.log_softmax(-1).masked_fill(~valid, 0)
     target, log_target, log_p, _, clipped = target_distribution(
-        reference_scores, teacher_scores, amplitude=amplitude, clip=clip)
+        reference_scores, teacher_scores, amplitude=amplitude, clip=clip, direction=direction)
     log_target = log_target.masked_fill(~valid, 0)
     log_p = log_p.masked_fill(~valid, 0)
     mass = reference_log_mass.detach().exp()

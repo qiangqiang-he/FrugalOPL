@@ -1,0 +1,86 @@
+# OPTS, eight 80-GB GPUs. Actors and Learners share each GPU synchronously.
+extends: teacher_alignment.yaml
+eval_interval: 10
+save_ckpt_interval: 10
+run:
+  group: Qwen3
+  swanlab:
+    enabled: true
+    project: OPTS
+    workspace: qhe
+    public: true
+    mode: online
+  policy:
+    lora:
+      enabled: true
+      rank: 64
+      alpha: 128
+controller:
+  max_steps: 100
+  max_inflight_batches: 1
+  train_prompt_batch_size: 32
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  data:
+    eval:
+      - name: amc23
+        path: data/AMC-2023.json
+      - name: aime24
+        path: data/AIME-2024.json
+    max_prompt_length: 8192
+    max_response_length: 8192
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    tensor_parallel_size: 1
+    enforce_eager: false
+    max_model_len: 40960
+    gpu_memory_utilization: 0.75
+    sleep_engine_after_turn: true
+    sleep_level: 1
+  evaluation:
+    enabled: true
+    before_training: true
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    generation:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      max_response_length: 32768
+      seed: 42
+learner:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  max_sequence_length: 16384
+  execution:
+    offload_frozen_base_between_turns: true
+    gradient_checkpointing: true
+    clip_grad_norm: 0.1
+    tra_v2_head_token_chunk_size: 1024
+  optimizer:
+    lr: 2.0e-5
+  checkpoint:
+    save_initial: true
+    max_keep: 4
+    periodic_max_keep: 1
+algorithm:
+  plugin: OPTSPlugin
+  algo_name: opts
+  kl_top_k: 256
+  loss_aggregation: token
+  enable_thinking: true
+  self_shot_format: conversation
+  teacher_sync_interval: -1
+  kl_temperature: 1.0
+  kl_token_clip: null
+  opts_clip: 4.0
+  opts_gain: 20.0
+  opts_tau: 50.0
+  training_sampling:
+    temperature: 1.0
+    top_p: 1.0
+    top_k: -1
+    max_tokens: 8192
+    n: 8
+    seed: 42

@@ -20,14 +20,14 @@ _FIELDS = {
     ('run', 'policy'): 'dtype',
     ('run', 'policy', 'lora'): 'enabled rank alpha dropout',
     ('actor', 'engine'): 'tensor_parallel_size enforce_eager max_model_len gpu_memory_utilization max_num_seqs max_num_batched_tokens enable_chunked_prefill kv_cache_memory_bytes',
-    ('actor', 'evaluation'): 'enabled before_training distribute_replies work_stealing max_examples rollouts_per_batch rollouts_per_prompt',
+    ('actor', 'evaluation'): 'enabled before_training enable_thinking distribute_replies work_stealing max_examples rollouts_per_batch rollouts_per_prompt',
     ('actor', 'evaluation', 'generation'): 'temperature top_p top_k max_response_length seed',
     ('learner',): 'max_sequence_length',
     ('learner', 'external_teacher'): 'enabled dtype enable_thinking',
-    ('learner', 'execution'): 'gradient_checkpointing clip_grad_norm offload_frozen_base_between_turns',
+    ('learner', 'execution'): 'gradient_checkpointing clip_grad_norm offload_frozen_base_between_turns tra_v2_head_token_chunk_size',
     ('learner', 'optimizer'): 'type lr betas eps weight_decay',
     ('learner', 'scheduler'): 'type',
-    ('algorithm',): 'plugin algo_name answer_context match_answer_fallback mismatch_answer_fallback kl_top_k loss_aggregation enable_thinking self_shot_format teacher_sync_interval kl_temperature kl_token_clip tra_plausible_fraction tra_ratio_power tra_loss_alpha tra_v2_clip tra_v2_gain tra_v2_tau ratio_plausible_fraction tca_plausible_fraction tcdo_plausible_fraction tcdo_incorrect_weight tcdo_truncated_weight tcpo_objective_version tcpo_alpha_plus tcpo_alpha_minus tcpo_alpha_tru',
+    ('algorithm',): 'plugin algo_name answer_context match_answer_fallback mismatch_answer_fallback kl_top_k loss_aggregation enable_thinking self_shot_format teacher_sync_interval kl_temperature kl_token_clip tra_plausible_fraction tra_ratio_power tra_loss_alpha tra_v2_clip tra_v2_gain tra_v2_tau tra_v2_direction opts_clip opts_gain opts_tau ratio_plausible_fraction tca_plausible_fraction tcdo_plausible_fraction tcdo_incorrect_weight tcdo_truncated_weight tcpo_objective_version tcpo_alpha_plus tcpo_alpha_minus tcpo_alpha_tru',
     ('algorithm', 'training_sampling'): 'temperature top_p top_k max_tokens n seed',
 }
 _ENUMS = frozenset({'bfloat16', 'float16', 'float32', 'bf16', 'fp16', 'fp32',
@@ -74,13 +74,15 @@ def thinking_mode(config: Mapping) -> str:
     model = str(run.get('group', '')) + ' ' + str(_get(config, ('run', 'policy')).get('model_name_or_path', ''))
     if 'deepseek' in model.lower() and ('distill' in model.lower() or 'r1' in model.lower()):
         return 'native'
-    return 'thinking' if _get(config, ('algorithm',)).get('enable_thinking', True) else 'no-thinking'
+    algorithm = _get(config, ('algorithm',))
+    enabled = algorithm.get('enable_thinking', _get(config, ('actor', 'evaluation')).get('enable_thinking', True))
+    return 'thinking' if enabled else 'no-thinking'
 
 
 def public_run_name(config: Mapping, name: str) -> str:
     """Keep mode labels consistent when a matrix configuration is toggled."""
     title = _get(config, ('algorithm',)).get('algo_name')
-    if title in {'FKL', 'FKL_external', 'OPD_external_self_shot', 'FKL_true_answer', 'FKL_mismatched_answer', 'FKL_match_answer', 'Clip-OPSD', 'standard_OPSD', 'standard_FKL', 'TRA', 'tra_v2', 'tra_self_shot', 'tra_random_shot', 'tra_mismatch_solution', 'tra_true_answer', 'tra_mismatch_answer', 'tra_match_answer'}:
+    if title in {'FKL', 'FKL_external', 'OPD_external_self_shot', 'FKL_true_answer', 'FKL_mismatched_answer', 'FKL_match_answer', 'Clip-OPSD', 'standard_OPSD', 'standard_FKL', 'TRA', 'tra_v2', 'opts', 'tra_self_shot', 'tra_random_shot', 'tra_mismatch_solution', 'tra_true_answer', 'tra_mismatch_answer', 'tra_match_answer'}:
         name = re.sub(r'_(?:no-thinking|thinking)(?=_|$)', '', name)
         mode = thinking_mode(config)
         if mode != 'native':

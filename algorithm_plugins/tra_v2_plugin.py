@@ -23,12 +23,15 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
             raise ValueError('TRA_v2 requires a frozen base/Teacher, temperature1 and kl_token_clip:null.')
         if any(k.startswith(('fixed_', 'growth_', 'budget_', 'tra_')) and not k.startswith('tra_v2_') for k in cfg):
             raise ValueError('TRA_v2 does not accept legacy TRA or experimental controller parameters.')
-        unknown = {k for k in cfg if k.startswith('tra_v2_')} - {'tra_v2_clip', 'tra_v2_gain', 'tra_v2_tau'}
+        unknown = {k for k in cfg if k.startswith('tra_v2_')} - {'tra_v2_clip', 'tra_v2_gain', 'tra_v2_tau', 'tra_v2_direction'}
         if unknown:
             raise ValueError(f'Unknown TRA_v2 parameters: {sorted(unknown)}')
         self.clip = positive_number(cfg.get('tra_v2_clip', 4.), 'tra_v2_clip')
         self.gain = positive_number(cfg.get('tra_v2_gain', 20.), 'tra_v2_gain')
         self.tau = positive_number(cfg.get('tra_v2_tau', 100.), 'tra_v2_tau')
+        self.direction = cfg.get('tra_v2_direction', 1)
+        if type(self.direction) is not int or self.direction not in (-1, 1):
+            raise ValueError('tra_v2_direction must be the integer -1 or 1.')
         self.completed = 0
         self._max_context_length = runtime.max_context_length
 
@@ -56,11 +59,12 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
 
     def compute_objective(self, batch):
         values = self.compute_tra_v2(batch, teacher_prompts=batch.get('teacher_prompts'),
-                                     amplitude=self.amplitude, clip=self.clip)
+                                     amplitude=self.amplitude, clip=self.clip, direction=self.direction)
         mask = batch['response_mask'].bool()
         metrics = {key: masked_token_mean(value, mask).detach() for key, value in values.items()}
         loss = masked_token_mean(values['tra_v2_loss'], mask)
         metrics['tra_v2_amplitude'] = loss.detach().new_tensor(self.amplitude)
+        metrics['tra_v2_direction'] = loss.detach().new_tensor(self.direction)
         return ObjectiveResult(-loss, metrics, mask.sum().detach(), frozenset(metrics))
 
     def on_training_step_completed(self, *, step, metrics):
@@ -75,7 +79,8 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
         state = {**super().training_state_dict(), 'algorithm': 'tra_v2', 'version': 1,
                 'distribution_support': 'frozen_base_teacher_topk_union_plus_OTHER',
                 'reference': 'frozen_original_base', 'enable_thinking': self._enable_thinking,
-                'clip': self.clip, 'gain': self.gain, 'tau': self.tau, 'completed': self.completed}
+                'clip': self.clip, 'gain': self.gain, 'tau': self.tau, 'completed': self.completed,
+                'ray_direction': self.direction}
         if self._max_context_length is not None:
             state.update(max_context_length=self._max_context_length,
                          max_prompt_length=self._max_prompt_length, context_budget_policy='half_remaining_after_teacher_question')
@@ -86,6 +91,14 @@ class TRAV2Plugin(SelfShotOPSDPlugin):
             raise ValueError('Invalid TRA_v2 checkpoint state or step.')
         if not state and step == 0:
             return
+        # Legacy checkpoints describe the original positive (repelling) ray.
+        state = dict(state)
+        # ``direction: forward`` belongs to the inherited KL convention.
+        # Accept the initial signed-ray prototype without conflating the two.
+        if type(state.get('direction')) is int and state['direction'] in (-1, 1):
+            state.setdefault('ray_direction', state['direction'])
+            state['direction'] = 'forward'
+        state.setdefault('ray_direction', 1)
         expected = {**self.training_state_dict(), 'completed': step}
         if set(state) != set(expected) or any(type(state[k]) is not type(v) or state[k] != v for k, v in expected.items()):
             raise ValueError('TRA_v2 checkpoint objective, mode or completed step does not match this run.')

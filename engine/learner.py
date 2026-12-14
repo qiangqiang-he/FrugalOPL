@@ -1927,7 +1927,7 @@ class Learner:
         return {key: torch.tensor([row[key] for row in ordered], dtype=torch.float64)
                 for key in ordered[0]}
 
-    def _plugin_compute_tra_v2(self, batch, *, teacher_prompts, amplitude, clip):
+    def _plugin_compute_tra_v2(self, batch, *, teacher_prompts, amplitude, clip, direction=1):
         """Three aligned forwards: frozen ordinary base, privileged base, Student.
 
         Checkpoint the output-head work so full-vocabulary frozen logits do
@@ -1945,7 +1945,15 @@ class Learner:
         ordinary = self._prepare_forward_batch(batch, prompts=None, prompt_ids=None)
         privileged_batch = self._prepare_forward_batch(batch, prompts=teacher_prompts, prompt_ids=None)
         length = ordinary['response_ids'].shape[1]
+        head_chunk = getattr(self, 'execution_cfg', {}).get('tra_v2_head_token_chunk_size', length)
+        if type(head_chunk) is not int or head_chunk < 1:
+            raise ValueError('tra_v2_head_token_chunk_size must be a positive integer.')
         prior = bool(module.training)
+        frozen_linear_head = (
+            type(head) is torch.nn.Linear
+            and not any(parameter.requires_grad for parameter in head.parameters())
+            and not head._forward_hooks and not head._forward_pre_hooks
+        )
 
         def hidden(prepared):
             first = prepared['prompt_ids'].shape[1] - 1
@@ -1953,6 +1961,16 @@ class Learner:
                 attention_mask=prepared['attention_mask'], position_ids=prepared['position_ids'])[:, first:first + length]
 
         def score(current, reference, privileged):
+            if frozen_linear_head:
+                # A frozen Linear has identical train/eval behavior and no
+                # adapter. Avoid walking the PEFT tree once per head chunk.
+                with torch.no_grad():
+                    base_logits = head(reference)
+                    teacher_logits = head(privileged)
+                    fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
+                    del base_logits, teacher_logits
+                values = token_values(head(current), amplitude=amplitude, clip=clip, direction=direction, **fixed)
+                return tuple(values[key] for key in TRA_V2_KEYS)
             before = bool(module.training)
             try:
                 module.eval()
@@ -1962,7 +1980,7 @@ class Learner:
                     fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
                     del base_logits, teacher_logits
                 module.train()
-                values = token_values(head(current), amplitude=amplitude, clip=clip, **fixed)
+                values = token_values(head(current), amplitude=amplitude, clip=clip, direction=direction, **fixed)
                 return tuple(values[key] for key in TRA_V2_KEYS)
             finally:
                 module.train(before)
@@ -1974,7 +1992,14 @@ class Learner:
                 privileged = hidden(privileged_batch).detach()
             module.train()
             current = hidden(ordinary)
-            values = checkpoint(score, current, reference, privileged, use_reentrant=False)
+            # Every response position is still scored. Only temporary output-
+            # head tensors are bounded; gradients and token weighting are exact.
+            chunks = [checkpoint(score, current[:, start:start + head_chunk],
+                                 reference[:, start:start + head_chunk],
+                                 privileged[:, start:start + head_chunk], use_reentrant=False)
+                      for start in range(0, length, head_chunk)]
+            values = tuple(torch.cat([chunk[index] for chunk in chunks], dim=1)
+                           for index in range(len(TRA_V2_KEYS)))
             return {key: value if key == TRA_V2_KEYS[0] else value.detach()
                     for key, value in zip(TRA_V2_KEYS, values, strict=True)}
         finally:

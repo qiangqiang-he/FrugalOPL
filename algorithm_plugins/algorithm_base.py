@@ -139,7 +139,7 @@ class _PluginRuntime(Protocol):
     ) -> Signals: ...
 
     def _plugin_compute_tra_v2(
-        self, batch: Signals, *, teacher_prompts: Sequence[str], amplitude: float, clip: float,
+        self, batch: Signals, *, teacher_prompts: Sequence[str], amplitude: float, clip: float, direction: int = 1,
     ) -> Signals: ...
 
     def _plugin_compute_ratio_kl(
@@ -447,7 +447,7 @@ class AlgorithmPlugin:
             dict(batch), teacher_messages=teacher_messages, temperature=temperature)
 
     def compute_tra_v2(self, batch: Signals, *, teacher_prompts: Sequence[str],
-                       amplitude: float, clip: float) -> Signals:
+                       amplitude: float, clip: float, direction: int = 1) -> Signals:
         """Fit the detached frozen-base TRA_v2 target in a Learner objective."""
         from utils.tra_v2 import positive_number
         scope = _ACTIVE_PLUGIN_SCOPE.get()
@@ -456,8 +456,10 @@ class AlgorithmPlugin:
         prompts, _, _, _ = _validate_forward_kl_request(batch, teacher_prompts, 1., None, None)
         if isinstance(amplitude, bool) or not isinstance(amplitude, (int, float)) or not math.isfinite(amplitude) or amplitude < 0:
             raise ValueError('TRA_v2 amplitude must be finite and nonnegative.')
+        if type(direction) is not int or direction not in (-1, 1):
+            raise ValueError('TRA_v2 direction must be the integer -1 or 1.')
         return scope.runtime._plugin_compute_tra_v2(dict(batch), teacher_prompts=prompts,
-            amplitude=float(amplitude), clip=positive_number(clip, 'tra_v2_clip'))
+            amplitude=float(amplitude), clip=positive_number(clip, 'tra_v2_clip'), direction=direction)
 
     def compute_ratio_kl(
         self, batch: Signals, *, teacher_prompts: Sequence[str],
