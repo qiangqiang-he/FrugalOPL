@@ -11,7 +11,7 @@
 
 $$
 p_{\mathrm{target},k}^{t}
-=\operatorname{Normalize}\left[p_0^t\left(\frac{q^t}{p_0^t}\right)^{a_k}\right],
+=\mathrm{Normalize}\left[p_0^t\left(\frac{q^t}{p_0^t}\right)^{a_k}\right],
 \qquad a_k=G\log\left(1+\frac{k}{\tau}\right).
 $$
 
@@ -22,8 +22,8 @@ $$
 对数比在乘幅度之前裁剪：
 
 $$
-r_{k}^{t}(v)=\operatorname{Normalize}_{v\in S}
-\left[p_0^{t,S}(v)\exp\left(a_k\operatorname{clip}
+r_{k}^{t}(v)=\mathrm{Normalize}_{v\in S}
+\left[p_0^{t,S}(v)\exp\left(a_k\mathrm{clip}
 \left(\log\frac{q^{t,S}(v)}{p_0^{t,S}(v)},-C,C\right)\right)\right],\quad C=4.
 $$
 
