@@ -38,12 +38,17 @@ $$
 
 ## 八卡正式配置
 
-| 模型 | SwanLab Group | YAML |
-|---|---|---|
-| Qwen3-1.7B | Qwen3 | [qwen3_1p7b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_1p7b_thinking_100steps_8GPU.yaml) |
-| Qwen3-4B | Qwen3 | [qwen3_4b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_4b_thinking_100steps_8GPU.yaml) |
-| Qwen3-8B | Qwen3 | [qwen3_8b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_8b_thinking_100steps_8GPU.yaml) |
-| Olmo-3-7B-Think | OLMo3 | [olmo3_7b_think_100steps_8GPU.yaml](configs/training/opts/olmo3_7b_think_100steps_8GPU.yaml) |
+| 编号 | 模型 | SwanLab Group | YAML |
+|---|---|---|---|
+| 01 | Qwen3-1.7B | Qwen3 | [01_qwen3_1p7b_thinking_100steps_8GPU.yaml](configs/training/opts/01_qwen3_1p7b_thinking_100steps_8GPU.yaml) |
+| 02 | Qwen3-4B | Qwen3 | [02_qwen3_4b_thinking_100steps_8GPU.yaml](configs/training/opts/02_qwen3_4b_thinking_100steps_8GPU.yaml) |
+| 03 | Qwen3-8B | Qwen3 | [03_qwen3_8b_thinking_100steps_8GPU.yaml](configs/training/opts/03_qwen3_8b_thinking_100steps_8GPU.yaml) |
+| 04 | Olmo-3-7B-Think | OLMo3 | [04_olmo3_7b_think_100steps_8GPU.yaml](configs/training/opts/04_olmo3_7b_think_100steps_8GPU.yaml) |
+
+编号按实验配置的新增顺序递增，后续从 `05` 开始；已分配编号不因新增或排序而重排、复用。
+配置文件、`run.name` 和 Redis key prefix 使用同一个编号，例如实验 01 的名称以 `opts_01_` 开头。
+新增模型或超参数变体时，复制已有配置并分配新编号，在新配置中覆盖参数。
+历史验证记录保留原名；新启动任务使用带编号的实验名和输出目录。
 
 共享设置见 [opts_8GPU.yaml](configs/common/opts_8GPU.yaml)：
 
@@ -105,19 +110,19 @@ redis-cli -p 6379 ping
 以下启动命令每次选择一条；等该模型训练结束并释放 GPU 后，再运行另一条：
 
 ```bash
-bash scripts/start_train.sh configs/training/opts/qwen3_1p7b_thinking_100steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/opts/01_qwen3_1p7b_thinking_100steps_8GPU.yaml
 ```
 
 ```bash
-bash scripts/start_train.sh configs/training/opts/qwen3_4b_thinking_100steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/opts/02_qwen3_4b_thinking_100steps_8GPU.yaml
 ```
 
 ```bash
-bash scripts/start_train.sh configs/training/opts/qwen3_8b_thinking_100steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/opts/03_qwen3_8b_thinking_100steps_8GPU.yaml
 ```
 
 ```bash
-bash scripts/start_train.sh configs/training/opts/olmo3_7b_think_100steps_8GPU.yaml
+bash scripts/start_train.sh configs/training/opts/04_olmo3_7b_think_100steps_8GPU.yaml
 ```
 
 启动脚本默认创建 tmux 会话，并打印日志、退出状态文件及 attach 命令。
