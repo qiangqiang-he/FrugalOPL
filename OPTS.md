@@ -1,6 +1,6 @@
-# OPTS：Qwen3 Thinking 训练
+# OPTS：Thinking 模型训练
 
-本分支提供 `opts` 算法，以及 Qwen3-1.7B、Qwen3-4B、Qwen3-8B 的八卡配置。
+本分支提供 `opts` 算法，以及 Qwen3-1.7B、Qwen3-4B、Qwen3-8B 和 Olmo-3-7B-Think 的八卡配置。
 当前实验保留对数调度：`opts_gain: 20.0`、`opts_tau: 50.0`，每个模型训练 100 个优化步。
 
 ## 目标分布与损失
@@ -38,11 +38,12 @@ $$
 
 ## 八卡正式配置
 
-| 模型 | YAML |
-|---|---|
-| Qwen3-1.7B | [qwen3_1p7b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_1p7b_thinking_100steps_8GPU.yaml) |
-| Qwen3-4B | [qwen3_4b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_4b_thinking_100steps_8GPU.yaml) |
-| Qwen3-8B | [qwen3_8b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_8b_thinking_100steps_8GPU.yaml) |
+| 模型 | SwanLab Group | YAML |
+|---|---|---|
+| Qwen3-1.7B | Qwen3 | [qwen3_1p7b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_1p7b_thinking_100steps_8GPU.yaml) |
+| Qwen3-4B | Qwen3 | [qwen3_4b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_4b_thinking_100steps_8GPU.yaml) |
+| Qwen3-8B | Qwen3 | [qwen3_8b_thinking_100steps_8GPU.yaml](configs/training/opts/qwen3_8b_thinking_100steps_8GPU.yaml) |
+| Olmo-3-7B-Think | OLMo3 | [olmo3_7b_think_100steps_8GPU.yaml](configs/training/opts/olmo3_7b_think_100steps_8GPU.yaml) |
 
 共享设置见 [opts_8GPU.yaml](configs/common/opts_8GPU.yaml)：
 
@@ -56,12 +57,37 @@ $$
 - 每题 16 个回复，记录 Avg@16、Pass@16、平均回复长度及截断率。
 - 评估最大回复 32768 tokens、temperature 0.6、top_p 0.95，单次 Actor rollout 最多 64 条。
 - vLLM 使用 CUDA Graph，`enforce_eager: false`。Actor TP=1；Learner 使用 8 卡数据并行。
-- SwanLab：公开项目 **[OPTS](https://swanlab.cn/@qhe/OPTS)**，三个模型均归入 **Qwen3** Group。
+- SwanLab：公开项目 **[OPTS](https://swanlab.cn/@qhe/OPTS)**；Qwen3 模型归入 **Qwen3** Group，Olmo 模型归入 **OLMo3** Group。
+
+## OLMo3 的原生 YaRN
+
+正式模型为 [allenai/Olmo-3-7B-Think](https://huggingface.co/allenai/Olmo-3-7B-Think)。
+其[官方配置](https://huggingface.co/allenai/Olmo-3-7B-Think/blob/main/config.json)已经包含 YaRN，参数如下：
+
+| 参数 | 值 |
+|---|---:|
+| 原始位置范围 | 8192 |
+| `max_position_embeddings` | 65536 |
+| YaRN `factor` | 8.0 |
+| `rope_theta` | 500000 |
+| `attention_factor` | 1.2079441541679836 |
+| `beta_fast` / `beta_slow` | 32 / 1 |
+| `sliding_window` | 4096 |
+
+本配置复用 [olmo3_native_yarn.yaml](configs/common/olmo3_native_yarn.yaml)，保留原生 64K 位置编码设置。
+实际 Actor 上下文预算为 40960，覆盖 8192 prompt + 32768 回复；Learner 的训练序列预算为 16384。
+
+OLMo3 混合使用 sliding attention 与 full attention。当前 vLLM 0.19.1 的
+[OLMo 实现](https://github.com/vllm-project/vllm/blob/v0.19.1/vllm/model_executor/models/olmo2.py)
+只在 full-attention 层应用 YaRN，sliding-attention 层保留普通 RoPE。
+因此正式配置启用 `run.policy.olmo3_full_attention_yarn: true`，让 Transformers Learner 使用仓库内的逐层 RoPE 兼容实现，
+使冻结基础模型、特权上下文教师、LoRA 学生和 vLLM Actor 采用一致的位置编码语义。
+训练与评估继承同一套 HF overrides；不得在后续独立评估时单独改变这些设置。
 
 ## 在八卡服务器启动
 
-八卡服务器由用户操作；下列三项任务分别使用整组八张卡，请逐个运行。
-模型默认读取 `/models/Qwen3-1.7B`、`/models/Qwen3-4B`、`/models/Qwen3-8B`，不自动下载模型。
+八卡服务器由用户操作；下列四项任务分别使用整组八张卡，请逐个运行。
+模型默认读取 `/models/Qwen3-1.7B`、`/models/Qwen3-4B`、`/models/Qwen3-8B`、`/models/Olmo-3-7B-Think`，不自动下载模型。
 也可以通过 `FRUGALOPL_MODEL_PATH` 显式指定该次任务的本地模型目录。
 确认训练集及 `data/AMC-2023.json`、`data/AIME-2024.json` 已在执行机器上部署。
 
@@ -90,6 +116,10 @@ bash scripts/start_train.sh configs/training/opts/qwen3_4b_thinking_100steps_8GP
 bash scripts/start_train.sh configs/training/opts/qwen3_8b_thinking_100steps_8GPU.yaml
 ```
 
+```bash
+bash scripts/start_train.sh configs/training/opts/olmo3_7b_think_100steps_8GPU.yaml
+```
+
 启动脚本默认创建 tmux 会话，并打印日志、退出状态文件及 attach 命令。
 必要时显式设置 `FRUGALOPL_PYTHON` 为执行环境的 Python。
 正式结果保存在 `outputs/<run.name>/`，评估对应的 adapter 保存在 `eval_adapters/step_*`；
@@ -99,7 +129,7 @@ bash scripts/start_train.sh configs/training/opts/qwen3_8b_thinking_100steps_8GP
 
 2026-12-14 已通过本机 WSL CPU 检查与双卡 RTX 4090 实际训练验证：
 
-- CPU：OPTS 的 4 组检查与共享计算后端的 7 组回归全部通过。覆盖三份正式配置、完整 100 步调度、
+- CPU：OPTS 的 4 组检查与共享计算后端的 7 组回归全部通过。覆盖三份 Qwen3 正式配置、完整 100 步调度、
   高幅度损失与梯度、LoRA 更新、基础模型冻结、adapter 交接、token 加权以及检查点续训约束。
 - GPU：使用 Qwen3-1.7B、两张卡逐卡共卡、Thinking、LoRA 64/128，完成两步同步优化，正常退出。
   实测 `opts_gain=20`、`opts_tau=50`、反向目标，step 2 幅度为 `0.784414`，损失及梯度有限。
@@ -112,3 +142,18 @@ bash scripts/start_train.sh configs/training/opts/qwen3_8b_thinking_100steps_8GP
 
 验证配置、测试代码与原始产物保留在本机或双卡服务器的 `tests/` 中，不提交到 GitHub。
 正式八卡 YAML 使用同一插件和启动脚本；8 卡规模特有的峰值显存、通信与吞吐由用户在 H800 上确认。
+
+### OLMo3-Think 补充验证（2026-12-14）
+
+- 使用真实的 `allenai/Olmo-3-7B-Think` 权重，revision 为 `d97e442d7cc678210054dbcc9b440894d62c89a4`。
+- CPU：验证正式配置、逐层 RoPE、跨原始 8K 边界的位置、LoRA 更新、基础模型冻结及 adapter 交接。
+- GPU：以实际 Think 配置比较 Transformers 与 vLLM 的旋转位置编码；head size 为 128，
+  检查位置为 0、8191、8192、32768、40959、65535。
+  full-attention cos/sin 最大绝对误差约 `1.19e-7`，sliding-attention 约 `5.96e-8`。
+- 双卡 RTX 4090：真实 Think 7B、LoRA 64/128、CUDA Graph、逐卡 Actor/Learner 共卡，
+  两步同步优化正常完成，训练链路用时约 206 秒；周期检查点、发布 adapter、评估 adapter 校验一致。
+- AMC23、AIME24 都完成 step 0、1、2 评估，每集合 2 题 × 每题 2 回复。
+  验证服务上下文为 8192，训练最大回复 128、评估最大回复 256；原生 64K YaRN 参数保持不变。
+  正式八卡配置仍为 40960 服务上下文、8192 训练回复和 32768 评估回复；完整长序列显存需在 H800 确认。
+- [实际 Think 双卡验证记录](https://swanlab.cn/@qhe/OPTS/runs/mzpzcc2k)：API 核对状态 `FINISHED`、
+  项目 `OPTS` 为公开、Group 为 `OLMo3`，算法参数 `G=20`、`tau=50`。

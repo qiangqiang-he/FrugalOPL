@@ -1,0 +1,20 @@
+extends:
+  - ../../common/opts_8GPU.yaml
+  - ../../common/olmo3_native_yarn.yaml
+run:
+  name: opts_Olmo-3-7B-Think_G20_tau50_100steps_8GPU
+  group: OLMo3
+  policy:
+    model_name_or_path: /models/Olmo-3-7B-Think
+  redis:
+    key_prefix: opts_olmo3_7b_think_g20_tau50
+actor:
+  engine:
+    max_model_len: 40960
+    gpu_memory_utilization: 0.70
+    scheduler_reserve_full_isl: false
+learner:
+  distributed:
+    master_port: 31807
+algorithm:
+  enable_thinking: true
