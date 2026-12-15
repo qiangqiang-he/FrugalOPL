@@ -28,8 +28,9 @@ redis-cli -p 6379 ping
 编号按新增顺序递增，后续从 `05` 开始；已分配编号不重排、不复用。
 配置文件、`run.name` 和 Redis key prefix 使用同一个编号。
 新增模型或超参数变体时，复制已有配置并分配新编号，再在新配置中覆盖参数。
+复选框勾选表示该组实验已跑完；后续新增实验先使用未勾选状态。
 
-- **01 · Qwen3-1.7B · Thinking**
+- [x] **01 · Qwen3-1.7B · Thinking**
 
   配置：[01_qwen3_1p7b_thinking_100steps_8GPU.yaml](configs/training/opts/01_qwen3_1p7b_thinking_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-1.7B`。
 
@@ -45,7 +46,7 @@ redis-cli -p 6379 ping
   bash scripts/start_train.sh configs/training/opts/01_qwen3_1p7b_thinking_100steps_8GPU.yaml
   ```
 
-- **02 · Qwen3-4B · Thinking**
+- [x] **02 · Qwen3-4B · Thinking**
 
   配置：[02_qwen3_4b_thinking_100steps_8GPU.yaml](configs/training/opts/02_qwen3_4b_thinking_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-4B`。
 
@@ -61,7 +62,7 @@ redis-cli -p 6379 ping
   bash scripts/start_train.sh configs/training/opts/02_qwen3_4b_thinking_100steps_8GPU.yaml
   ```
 
-- **03 · Qwen3-8B · Thinking**
+- [x] **03 · Qwen3-8B · Thinking**
 
   配置：[03_qwen3_8b_thinking_100steps_8GPU.yaml](configs/training/opts/03_qwen3_8b_thinking_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-8B`。
 
@@ -77,7 +78,7 @@ redis-cli -p 6379 ping
   bash scripts/start_train.sh configs/training/opts/03_qwen3_8b_thinking_100steps_8GPU.yaml
   ```
 
-- **04 · Olmo-3-7B-Think · Thinking**
+- [x] **04 · Olmo-3-7B-Think · Thinking**
 
   配置：[04_olmo3_7b_think_100steps_8GPU.yaml](configs/training/opts/04_olmo3_7b_think_100steps_8GPU.yaml)；模型目录：`/models/Olmo-3-7B-Think`。
 
