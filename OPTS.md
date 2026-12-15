@@ -1,7 +1,7 @@
 # OPTS：Thinking 模型训练
 
-本分支提供 `opts` 算法，以及 Qwen3-1.7B、Qwen3-4B、Qwen3-8B 和 Olmo-3-7B-Think 的八卡配置。
-当前实验保留对数调度：`opts_gain: 20.0`、`opts_tau: 50.0`，每个模型训练 100 个优化步。
+本分支提供 `opts` 算法，以及 Qwen3 和 Olmo-3-7B-Think 的八卡配置。
+实验均使用对数调度、`tau=50`，训练 100 个优化步；01–04 使用 `G=20`，05–09 使用 `G=10`。
 
 ## 启动准备
 
@@ -25,7 +25,7 @@ redis-cli -p 6379 ping
 
 ## 实验列表
 
-编号按新增顺序递增，后续从 `05` 开始；已分配编号不重排、不复用。
+编号按新增顺序递增，后续从 `10` 开始；已分配编号不重排、不复用。
 配置文件、`run.name` 和 Redis key prefix 使用同一个编号。
 新增模型或超参数变体时，复制已有配置并分配新编号，再在新配置中覆盖参数。
 复选框勾选表示该组实验已跑完；后续新增实验先使用未勾选状态。
@@ -96,6 +96,90 @@ redis-cli -p 6379 ping
   bash scripts/start_train.sh configs/training/opts/04_olmo3_7b_think_100steps_8GPU.yaml
   ```
 
+- [ ] **05 · Qwen3-4B-Thinking-2507 · Thinking · G=10**
+
+  配置：[05_qwen3_4b_thinking_2507_g10_100steps_8GPU.yaml](configs/training/opts/05_qwen3_4b_thinking_2507_g10_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-4B-Thinking-2507`。
+
+  参数：`G=10`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_05_Qwen3-4B-Thinking-2507_thinking_G10_tau50_100steps_8GPU`。
+
+  位置编码：保留 Thinking-2507 [官方配置](https://huggingface.co/Qwen/Qwen3-4B-Thinking-2507/blob/main/config.json)中的 **262144** 上下文及 RoPE 设置，无需额外 YaRN 扩展。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/05_qwen3_4b_thinking_2507_g10_100steps_8GPU.yaml
+  ```
+
+- [ ] **06 · Qwen3-4B · Thinking · G=10**
+
+  配置：[06_qwen3_4b_thinking_g10_100steps_8GPU.yaml](configs/training/opts/06_qwen3_4b_thinking_g10_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-4B`。
+
+  参数：`G=10`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_06_Qwen3-4B_thinking_G10_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/06_qwen3_4b_thinking_g10_100steps_8GPU.yaml
+  ```
+
+- [ ] **07 · Olmo-3-7B-Think · Thinking · G=10**
+
+  配置：[07_olmo3_7b_think_g10_100steps_8GPU.yaml](configs/training/opts/07_olmo3_7b_think_g10_100steps_8GPU.yaml)；模型目录：`/models/Olmo-3-7B-Think`。
+
+  参数：`G=10`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
+
+  SwanLab：公开项目 **OPTS**，Group **OLMo3**；运行名：`opts_07_Olmo-3-7B-Think_G10_tau50_100steps_8GPU`。
+
+  位置编码：沿用模型原生 **YaRN ×8 / 64K** 设置。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/07_olmo3_7b_think_g10_100steps_8GPU.yaml
+  ```
+
+- [ ] **08 · Qwen3-1.7B · Thinking · G=10**
+
+  配置：[08_qwen3_1p7b_thinking_g10_100steps_8GPU.yaml](configs/training/opts/08_qwen3_1p7b_thinking_g10_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-1.7B`。
+
+  参数：`G=10`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_08_Qwen3-1.7B_thinking_G10_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/08_qwen3_1p7b_thinking_g10_100steps_8GPU.yaml
+  ```
+
+- [ ] **09 · Qwen3-8B · Thinking · G=10**
+
+  配置：[09_qwen3_8b_thinking_g10_100steps_8GPU.yaml](configs/training/opts/09_qwen3_8b_thinking_g10_100steps_8GPU.yaml)；模型目录：`/models/Qwen3-8B`。
+
+  参数：`G=10`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_09_Qwen3-8B_thinking_G10_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/09_qwen3_8b_thinking_g10_100steps_8GPU.yaml
+  ```
+
 ## 共享训练与评估参数
 
 以上实验继承 [opts_8GPU.yaml](configs/common/opts_8GPU.yaml)：
@@ -127,7 +211,8 @@ p_{\mathrm{target},k}^{t}
 \qquad a_k=G\log\left(1+\frac{k}{\tau}\right).
 $$
 
-这是从初始模型朝教师移动并继续外推的方向。当前 $G=20,\tau=50$，第 100 步 $a_{100}=20\log3\approx21.972$。
+这是从初始模型朝教师移动并继续外推的方向。$\tau=50$ 时，第 100 步的幅度为 $a_{100}=G\log3$：
+01–04 的 $G=20$ 对应约 $21.972$，05–09 的 $G=10$ 对应约 $10.986$。
 该幅度不是回复长度的直接控制器，1000 tokens 是实验目标，不是配置保证。
 
 实际计算使用基础模型和教师各自 Top-256 的并集 $S$，先将二者在 $S$ 内归一化。
