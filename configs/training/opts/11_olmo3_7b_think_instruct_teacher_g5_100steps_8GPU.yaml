@@ -1,4 +1,3 @@
-# Paused by user: Think/Instruct special-token vocabularies require alignment.
 extends: 07_olmo3_7b_think_g10_100steps_8GPU.yaml
 run:
   name: opts_11_Olmo-3-7B-Think_instruct_teacher_G5_tau50_100steps_8GPU
@@ -36,3 +35,4 @@ algorithm:
   opts_gain: 5.0
   opts_teacher_context: question
   opts_teacher_enable_thinking: false
+  opts_excluded_token_ids: [100266, 100267, 100268, 100269, 100270, 100271, 100272, 100273, 100274, 100275]

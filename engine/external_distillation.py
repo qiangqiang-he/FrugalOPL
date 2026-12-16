@@ -92,6 +92,21 @@ def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
         raise ValueError('tra_v2_head_token_chunk_size must be positive.')
     student_head = learner._lm_head(student)
     teacher_head = learner._lm_head(teacher.model)
+    excluded = getattr(teacher, 'excluded_token_ids', ())
+    from utils.external_teacher import validate_excluded_token_ids
+    expected_exclusions = validate_excluded_token_ids(learner.config.get('algorithm', {}).get('opts_excluded_token_ids', ()))
+    if tuple(excluded) != expected_exclusions:
+        raise ValueError('External OPTS Teacher and objective token exclusions must match.')
+    kept_ids = None
+    if excluded:
+        vocabulary = student_head.out_features
+        all_ids = torch.arange(vocabulary, device=learner.device)
+        kept_ids = all_ids[~torch.isin(all_ids, torch.tensor(excluded, device=learner.device))]
+        if kept_ids.numel() == 0:
+            raise ValueError('External OPTS cannot exclude the entire vocabulary.')
+    def output_logits(head, states):
+        logits = head(states)
+        return logits if kept_ids is None else logits.index_select(-1, kept_ids)
     prior = bool(student.training)
     def hidden(model, prepared):
         first = prepared['prompt_ids'].shape[1]-1
@@ -102,12 +117,12 @@ def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
         try:
             student.eval()
             with learner._disable_lora(student), torch.no_grad():
-                base_logits = student_head(initial)
-                teacher_logits = teacher_head(q)
+                base_logits = output_logits(student_head, initial)
+                teacher_logits = output_logits(teacher_head, q)
                 fixed = prepare_reference(base_logits, teacher_logits, top_k=learner.kl_top_k)
                 del base_logits, teacher_logits
             student.train()
-            values = token_values(student_head(current), amplitude=amplitude, clip=clip, direction=-1, **fixed)
+            values = token_values(output_logits(student_head, current), amplitude=amplitude, clip=clip, direction=-1, **fixed)
             return tuple(values[key] for key in TRA_V2_KEYS)
         finally:
             student.train(before)

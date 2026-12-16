@@ -11,6 +11,15 @@ from utils.algorithm_runtime import apply_generation_chat_template
 from utils.policy_model import model_output_head
 
 
+def validate_excluded_token_ids(value=()):
+    """Exclusions are explicit, unique output IDs; never infer a relaxation."""
+    if (not isinstance(value, (list, tuple))
+            or any(type(i) is not int or i < 0 for i in value)
+            or len(set(value)) != len(value)):
+        raise ValueError('opts_excluded_token_ids must be unique nonnegative integers.')
+    return tuple(sorted(value))
+
+
 def external_teacher_config(config):
     learner = config.get('learner', {})
     raw = learner.get('external_teacher') if isinstance(learner, Mapping) else None
@@ -21,6 +30,8 @@ def external_teacher_config(config):
     if not raw.get('enabled', False):
         return None
     result = copy.deepcopy(dict(raw))
+    if 'excluded_token_ids' in raw:
+        raise ValueError('Configure token exclusions only through algorithm.opts_excluded_token_ids.')
     for key in ('model_name', 'model_name_or_path'):
         if not isinstance(result.get(key), str) or not result[key].strip():
             raise ValueError(f'learner.external_teacher.{key} must be a non-empty string.')
@@ -33,6 +44,12 @@ def external_teacher_config(config):
     expected = config.get('algorithm', {}).get('teacher_model_name')
     if expected != result['model_name']:
         raise ValueError('algorithm.teacher_model_name must match the external Teacher label.')
+    exclusions = validate_excluded_token_ids(config.get('algorithm', {}).get('opts_excluded_token_ids', ()))
+    if exclusions:
+        algorithm = config.get('algorithm', {})
+        if algorithm.get('plugin') != 'ExternalOPTSPlugin' or algorithm.get('algo_name') != 'opts':
+            raise ValueError('Token exclusions are supported only by ExternalOPTSPlugin.')
+        result['excluded_token_ids'] = exclusions
     return result
 
 
@@ -50,23 +67,32 @@ def validate_teacher_messages(messages):
     return [dict(turn) for turn in messages]
 
 
-def validate_token_alignment(student_tokenizer, teacher_tokenizer, student_model, teacher_model):
-    """Vocabulary identity is required before reusing Student response IDs."""
+def validate_token_alignment(student_tokenizer, teacher_tokenizer, student_model, teacher_model, *, excluded_token_ids=()):
+    """Every non-excluded ID must represent the same token in both models."""
+    exclusions = validate_excluded_token_ids(excluded_token_ids)
     student_vocab = student_tokenizer.get_vocab()
     teacher_vocab = teacher_tokenizer.get_vocab()
-    if not student_vocab or student_vocab != teacher_vocab:
-        raise ValueError('External FKL requires identical Student/Teacher token-to-ID vocabularies.')
+    if not student_vocab or not teacher_vocab:
+        raise ValueError('External distillation requires nonempty vocabularies.')
+    keep_student = {token: i for token, i in student_vocab.items() if i not in exclusions}
+    keep_teacher = {token: i for token, i in teacher_vocab.items() if i not in exclusions}
+    if not keep_student or keep_student != keep_teacher:
+        raise ValueError('External distillation requires identical token-to-ID vocabularies outside explicit exclusions.')
     student_head = model_output_head(student_model, worker='Student')
     teacher_head = model_output_head(teacher_model, worker='External Teacher')
     student_size = getattr(student_head, 'out_features', None)
     teacher_size = getattr(teacher_head, 'out_features', None)
     if not isinstance(student_size, int) or student_size != teacher_size:
         raise ValueError('External FKL requires identical Student/Teacher output vocabulary sizes.')
-    if min(student_vocab.values()) < 0 or max(student_vocab.values()) >= student_size:
+    if (min(student_vocab.values()) < 0 or max(student_vocab.values()) >= student_size
+            or min(teacher_vocab.values()) < 0 or max(teacher_vocab.values()) >= student_size
+            or any(i >= student_size for i in exclusions) or len(exclusions) >= student_size):
         raise ValueError('Tokenizer vocabulary exceeds model output embeddings.')
     for key in ('eos_token_id', 'bos_token_id', 'pad_token_id'):
         if getattr(student_tokenizer, key, None) != getattr(teacher_tokenizer, key, None):
             raise ValueError(f'External FKL requires compatible {key}.')
+        if getattr(student_tokenizer, key, None) in exclusions:
+            raise ValueError(f'Cannot exclude the {key} control token.')
     return student_size
 
 
@@ -78,6 +104,7 @@ class FrozenExternalTeacher:
         self.model = None
         self.tokenizer = None
         self.vocab_size = None
+        self.excluded_token_ids = validate_excluded_token_ids(self.config.get('excluded_token_ids', ()))
 
     def initialize(self, student_tokenizer, student_model):
         if self.model is not None:
@@ -94,10 +121,12 @@ class FrozenExternalTeacher:
         model.config.use_cache = False
         model.requires_grad_(False)
         model.eval()
-        self.vocab_size = validate_token_alignment(student_tokenizer, tokenizer, student_model, model)
+        self.vocab_size = validate_token_alignment(student_tokenizer, tokenizer, student_model, model,
+                                                  excluded_token_ids=self.excluded_token_ids)
         resident = sum(p.numel()*p.element_size() for p in model.parameters()) / 1024**3
         print(f'[External Teacher] Loading frozen {self.config["model_name"]} on Learner device; '
-              f'model parameters={resident:.2f} GiB, shared vocabulary={self.vocab_size}.', flush=True)
+              f'model parameters={resident:.2f} GiB, vocabulary={self.vocab_size}, '
+              f'excluded token IDs={list(self.excluded_token_ids)}.', flush=True)
         self.model = model.to(self.device)
         self.tokenizer = tokenizer
 

@@ -200,7 +200,7 @@ redis-cli -p 6379 ping
 
 - [ ] **11 · Olmo-3-7B-Think · Instruct 无特权教师 · G=5**
 
-  状态：**暂缓**。Think 与 Instruct 的部分特殊 token 词表定义不同，保留编号与配置，待明确对齐方案后再启动。
+  词表处理：使用 `opts_excluded_token_ids` 排除 **100266–100275** 这 10 个不一致的 ID，在剩余词表上计算损失；回复若出现其中一个，从该位置起不计损失，避免教师后续条件前缀错位。
 
   配置：[11_olmo3_7b_think_instruct_teacher_g5_100steps_8GPU.yaml](configs/training/opts/11_olmo3_7b_think_instruct_teacher_g5_100steps_8GPU.yaml)。
 
@@ -380,7 +380,8 @@ $$
 对所有有效回复 token 求平均。目标不使用正确率奖励，不对 EOS 或低概率 token 设置特殊规则。
 
 同模型教师使用 `OPTSPlugin`，独立 Instruct 教师使用 `ExternalOPTSPlugin`；两者均为 `algorithm.algo_name: opts`，公开指标使用 `opts/opts_*` 命名空间。
-外部教师与学生必须通过词表、token ID 和特殊 token 一致性检查；$p_0$ 始终来自初始学生。
+外部教师与学生必须通过参与学习的 token ID 及 BOS/EOS/PAD 一致性检查；$p_0$ 始终来自初始学生。
+仅第 11 组排除 `100266–100275`：先从学生、初始学生和教师的 logits 中删除这 10 列，再在剩余词表上进行 Top-K、归一化和上述 S+OTHER 损失计算；这 10 个 ID 不参与 OTHER，也不参与回复位置的学习。
 它复用 signed-ray 计算后端。OPTS 检查点记录算法名、对数调度、参数及步数；
 不接受 TRA_v2 检查点直接续训，也不接受改变 G、tau、方向或调度的续训。
 

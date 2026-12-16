@@ -7,6 +7,7 @@ import torch
 from utils.algorithm_runtime import apply_generation_chat_template, controller_questions_and_answers
 from utils.prompts import render_prompt_from_record
 from utils.tensor_signals import masked_token_mean
+from utils.external_teacher import validate_excluded_token_ids
 
 from .algorithm_base import ObjectiveResult
 from .plugin_registry import register_plugin_class
@@ -26,9 +27,13 @@ class OPTSPlugin(TRAV2Plugin):
         if any(key.startswith('tra_') for key in cfg):
             raise ValueError('OPTS uses opts_clip, opts_gain and opts_tau; TRA parameters are not accepted.')
         unknown = {key for key in cfg if key.startswith('opts_')} - {
-            'opts_clip', 'opts_gain', 'opts_tau', 'opts_teacher_context', 'opts_teacher_enable_thinking'}
+            'opts_clip', 'opts_gain', 'opts_tau', 'opts_teacher_context', 'opts_teacher_enable_thinking',
+            'opts_excluded_token_ids'}
         if unknown:
             raise ValueError(f'Unknown OPTS parameters: {sorted(unknown)}')
+        self._excluded_token_ids = validate_excluded_token_ids(cfg.pop('opts_excluded_token_ids', ()))
+        if self._excluded_token_ids and not self.requires_external_teacher:
+            raise ValueError('OPTS token exclusions require an independent external Teacher.')
         self._teacher_context = cfg.pop('opts_teacher_context', 'question' if self.requires_external_teacher else 'privileged')
         self._teacher_enable_thinking = cfg.pop('opts_teacher_enable_thinking',
             False if self.requires_external_teacher else runtime.enable_thinking)
@@ -114,16 +119,29 @@ class ExternalOPTSPlugin(OPTSPlugin):
         values = self.compute_external_opts(batch, teacher_messages=batch.get('teacher_messages'),
                                             amplitude=self.amplitude, clip=self.clip)
         mask = batch['response_mask'].bool()
+        if self._excluded_token_ids:
+            original = mask
+            excluded = torch.tensor(self._excluded_token_ids, device=mask.device)
+            # A different token meaning would also invalidate all subsequent Teacher prefixes.
+            matched = ~torch.isin(batch['response_ids'], excluded)
+            mask = mask & matched.to(torch.int64).cumprod(dim=-1).bool()
         metrics = {key.replace('tra_v2_', 'opts_', 1): masked_token_mean(value, mask).detach()
                    for key, value in values.items()}
         loss = masked_token_mean(values['tra_v2_loss'], mask)
         metrics['opts_amplitude'] = loss.detach().new_tensor(self.amplitude)
         metrics['opts_direction'] = loss.detach().new_tensor(-1)
-        return ObjectiveResult(-loss, metrics, mask.sum().detach(), frozenset(metrics))
+        weighted = frozenset(metrics)
+        if self._excluded_token_ids:
+            metrics['opts_excluded_response_fraction'] = 1 - mask.sum().to(loss.dtype) / original.sum().clamp_min(1)
+        return ObjectiveResult(-loss, metrics, mask.sum().detach(), weighted,
+                               requires_optimizer_step=bool(mask.any()))
 
     def training_state_dict(self):
-        return {**super().training_state_dict(), 'teacher_source': 'external_frozen_model',
-                'teacher_model_name': self._teacher_model_name}
+        state = {**super().training_state_dict(), 'teacher_source': 'external_frozen_model',
+                 'teacher_model_name': self._teacher_model_name}
+        if self._excluded_token_ids:
+            state.update(excluded_token_ids=list(self._excluded_token_ids), exclusion_policy='valid_prefix_v1')
+        return state
 
 
 __all__ = ['OPTSPlugin', 'ExternalOPTSPlugin']
