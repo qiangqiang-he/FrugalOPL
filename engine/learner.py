@@ -1886,6 +1886,10 @@ class Learner:
         from engine.external_distillation import external_forward_kl
         return external_forward_kl(self, batch, teacher_messages=teacher_messages, temperature=temperature)
 
+    def _plugin_compute_external_opts(self, batch, *, teacher_messages, amplitude, clip):
+        from engine.external_distillation import external_opts
+        return external_opts(self, batch, teacher_messages=teacher_messages, amplitude=amplitude, clip=clip)
+
     def _plugin_compute_rado(self, batch, *, teacher_prompts, eta, scoring_only=False):
         from utils.rado import RADO_KEYS, rado_token_values
         def scorer(student, teacher, **kwargs):

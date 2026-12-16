@@ -1,0 +1,25 @@
+extends: 05_qwen3_4b_thinking_2507_g10_100steps_8GPU.yaml
+run:
+  name: opts_10_Qwen3-4B-Thinking-2507_instruct_teacher_G5_tau50_100steps_8GPU
+  group: Qwen3
+  policy:
+    model_name_or_path: /models/Qwen3-4B-Thinking-2507
+  redis:
+    key_prefix: opts_10_qwen3_4b_thinking_2507_instruct_teacher_g5_tau50
+learner:
+  distributed:
+    master_port: 32010
+  external_teacher:
+    enabled: true
+    model_name: Qwen3-4B-Instruct-2507
+    model_name_or_path: /models/Qwen3-4B-Instruct-2507
+    dtype: bfloat16
+    trust_remote_code: false
+    enable_thinking: false
+algorithm:
+  plugin: ExternalOPTSPlugin
+  teacher_model_name: Qwen3-4B-Instruct-2507
+  enable_thinking: true
+  opts_gain: 5.0
+  opts_teacher_context: question
+  opts_teacher_enable_thinking: false

@@ -1,5 +1,12 @@
 """OPTS: a logarithmically advancing target toward and beyond frozen Teacher."""
 from dataclasses import replace
+from collections.abc import Mapping
+
+import torch
+
+from utils.algorithm_runtime import apply_generation_chat_template, controller_questions_and_answers
+from utils.prompts import render_prompt_from_record
+from utils.tensor_signals import masked_token_mean
 
 from .algorithm_base import ObjectiveResult
 from .plugin_registry import register_plugin_class
@@ -18,14 +25,51 @@ class OPTSPlugin(TRAV2Plugin):
         cfg = dict(runtime.algorithm)
         if any(key.startswith('tra_') for key in cfg):
             raise ValueError('OPTS uses opts_clip, opts_gain and opts_tau; TRA parameters are not accepted.')
-        unknown = {key for key in cfg if key.startswith('opts_')} - {'opts_clip', 'opts_gain', 'opts_tau'}
+        unknown = {key for key in cfg if key.startswith('opts_')} - {
+            'opts_clip', 'opts_gain', 'opts_tau', 'opts_teacher_context', 'opts_teacher_enable_thinking'}
         if unknown:
             raise ValueError(f'Unknown OPTS parameters: {sorted(unknown)}')
+        self._teacher_context = cfg.pop('opts_teacher_context', 'question' if self.requires_external_teacher else 'privileged')
+        self._teacher_enable_thinking = cfg.pop('opts_teacher_enable_thinking',
+            False if self.requires_external_teacher else runtime.enable_thinking)
+        if self._teacher_context not in {'privileged', 'question'}:
+            raise ValueError('opts_teacher_context must be privileged or question.')
+        if type(self._teacher_enable_thinking) is not bool:
+            raise ValueError('opts_teacher_enable_thinking must be boolean.')
+        if self.requires_external_teacher and (self._teacher_context != 'question' or self._teacher_enable_thinking):
+            raise ValueError('External OPTS requires a question-only, No-thinking frozen Teacher.')
         parameters = {key: cfg.pop(key, default) for key, default in
                       [('opts_clip', 4.), ('opts_gain', 20.), ('opts_tau', 50.)]}
         cfg.update(tra_v2_clip=parameters['opts_clip'], tra_v2_gain=parameters['opts_gain'],
                    tra_v2_tau=parameters['opts_tau'], tra_v2_direction=-1)
         super().__init__(tokenizer=tokenizer, runtime=replace(runtime, algorithm=cfg))
+
+    def _training_records(self, signals):
+        if self._teacher_context == 'privileged':
+            return super()._training_records(signals)
+        questions, _ = controller_questions_and_answers(signals)
+        records = signals.get('records')
+        if (not isinstance(records, list) or len(records) != len(questions)
+                or not all(isinstance(r, Mapping) and isinstance(r.get('question'), str)
+                           and r['question'].strip() for r in records)):
+            raise ValueError('Question-only OPTS requires aligned question records.')
+        return records
+
+    def _teacher_messages(self, record):
+        return [{'role': 'user', 'content': render_prompt_from_record(self._train_template, record)}]
+
+    def _render_teacher_record(self, record):
+        if self._teacher_context == 'privileged':
+            return super()._render_teacher_record(record)
+        return apply_generation_chat_template(self._tokenizer, self._teacher_messages(record),
+                                              enable_thinking=self._teacher_enable_thinking)
+
+    def _render_privileged_prompt(self, record):
+        if self._teacher_context == 'privileged':
+            return super()._render_privileged_prompt(record)
+        prompt = self._render_teacher_record(record)
+        self._assert_prompt_within_limit(prompt, kind='question-only Teacher')
+        return prompt
 
     def compute_objective(self, batch):
         result = super().compute_objective(batch)
@@ -36,7 +80,50 @@ class OPTSPlugin(TRAV2Plugin):
         return _opts_metrics(super().on_training_step_completed(step=step, metrics=metrics))
 
     def training_state_dict(self):
-        return {**super().training_state_dict(), 'algorithm': 'opts', 'schedule': 'logarithmic'}
+        state = {**super().training_state_dict(), 'algorithm': 'opts', 'schedule': 'logarithmic'}
+        # Preserve the checkpoint schema of experiments 01–09 exactly.
+        if self._teacher_context != 'privileged' or self._teacher_enable_thinking != self._enable_thinking:
+            state.update(teacher_context=self._teacher_context,
+                         teacher_enable_thinking=self._teacher_enable_thinking)
+        return state
 
 
-__all__ = ['OPTSPlugin']
+@register_plugin_class
+class ExternalOPTSPlugin(OPTSPlugin):
+    """The OPTS ray still starts at frozen Student p0; q is an external model."""
+    requires_external_teacher = True
+
+    def __init__(self, *, tokenizer, runtime):
+        super().__init__(tokenizer=tokenizer, runtime=runtime)
+        self._teacher_model_name = runtime.algorithm.get('teacher_model_name')
+        if not isinstance(self._teacher_model_name, str) or not self._teacher_model_name.strip():
+            raise ValueError('External OPTS requires teacher_model_name.')
+
+    def collect_learner_signals(self, signals):
+        records = self._training_records(signals)
+        indices = signals.get('traj', {}).get('prompt_indices')
+        if (not isinstance(indices, torch.Tensor) or indices.ndim != 1
+                or indices.dtype not in (torch.int8, torch.int16, torch.int32, torch.int64, torch.uint8)):
+            raise ValueError('External OPTS requires integer prompt_indices.')
+        order = indices.tolist()
+        if any(i < 0 or i >= len(records) for i in order):
+            raise ValueError('External OPTS prompt index is out of range.')
+        return {'teacher_messages': [self._teacher_messages(records[i]) for i in order]}
+
+    def compute_objective(self, batch):
+        values = self.compute_external_opts(batch, teacher_messages=batch.get('teacher_messages'),
+                                            amplitude=self.amplitude, clip=self.clip)
+        mask = batch['response_mask'].bool()
+        metrics = {key.replace('tra_v2_', 'opts_', 1): masked_token_mean(value, mask).detach()
+                   for key, value in values.items()}
+        loss = masked_token_mean(values['tra_v2_loss'], mask)
+        metrics['opts_amplitude'] = loss.detach().new_tensor(self.amplitude)
+        metrics['opts_direction'] = loss.detach().new_tensor(-1)
+        return ObjectiveResult(-loss, metrics, mask.sum().detach(), frozenset(metrics))
+
+    def training_state_dict(self):
+        return {**super().training_state_dict(), 'teacher_source': 'external_frozen_model',
+                'teacher_model_name': self._teacher_model_name}
+
+
+__all__ = ['OPTSPlugin', 'ExternalOPTSPlugin']

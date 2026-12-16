@@ -1,7 +1,7 @@
 # OPTS：Thinking 模型训练
 
 本分支提供 `opts` 算法，以及 Qwen3 和 Olmo-3-7B-Think 的八卡配置。
-实验均使用对数调度、`tau=50`，训练 100 个优化步；01–04 使用 `G=20`，05–09 使用 `G=10`。
+实验均使用对数调度、`tau=50`，训练 100 个优化步；01–04 使用 `G=20`，05–09 使用 `G=10`，10–17 使用 `G=5`。
 
 ## 启动准备
 
@@ -25,7 +25,7 @@ redis-cli -p 6379 ping
 
 ## 实验列表
 
-编号按新增顺序递增，后续从 `10` 开始；已分配编号不重排、不复用。
+编号按新增顺序递增，后续从 `18` 开始；已分配编号不重排、不复用。
 配置文件、`run.name` 和 Redis key prefix 使用同一个编号。
 新增模型或超参数变体时，复制已有配置并分配新编号，再在新配置中覆盖参数。
 复选框勾选表示该组实验已跑完；后续新增实验先使用未勾选状态。
@@ -180,6 +180,154 @@ redis-cli -p 6379 ping
   bash scripts/start_train.sh configs/training/opts/09_qwen3_8b_thinking_g10_100steps_8GPU.yaml
   ```
 
+- [ ] **10 · Qwen3-4B-Thinking-2507 · Instruct 无特权教师 · G=5**
+
+  配置：[10_qwen3_4b_thinking_2507_instruct_teacher_g5_100steps_8GPU.yaml](configs/training/opts/10_qwen3_4b_thinking_2507_instruct_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3-4B-Instruct-2507`，普通题目上下文，无特权，Instruct 模式；学生：`Qwen3-4B-Thinking-2507`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens（32K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_10_Qwen3-4B-Thinking-2507_instruct_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/10_qwen3_4b_thinking_2507_instruct_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **11 · Olmo-3-7B-Think · Instruct 无特权教师 · G=5**
+
+  状态：**暂缓**。Think 与 Instruct 的部分特殊 token 词表定义不同，保留编号与配置，待明确对齐方案后再启动。
+
+  配置：[11_olmo3_7b_think_instruct_teacher_g5_100steps_8GPU.yaml](configs/training/opts/11_olmo3_7b_think_instruct_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Olmo-3-7B-Instruct`，普通题目上下文，无特权，Instruct 模式；学生：`Olmo-3-7B-Think`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens（32K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **OLMo3**；运行名：`opts_11_Olmo-3-7B-Think_instruct_teacher_G5_tau50_100steps_8GPU`。
+
+  教师与学生均保留 OLMo3 原生 YaRN，采用 full-attention 层 YaRN、sliding-attention 层普通 RoPE 的一致语义。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/11_olmo3_7b_think_instruct_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **12 · Qwen3.5-2B · Thinking 特权教师 · G=5**
+
+  配置：[12_qwen3_5_2b_privileged_teacher_g5_100steps_8GPU.yaml](configs/training/opts/12_qwen3_5_2b_privileged_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-2B`，Thinking，使用参考解特权上下文；学生：`Qwen3.5-2B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_12_Qwen3.5-2B_privileged_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/12_qwen3_5_2b_privileged_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **13 · Qwen3.5-4B · Thinking 特权教师 · G=5**
+
+  配置：[13_qwen3_5_4b_privileged_teacher_g5_100steps_8GPU.yaml](configs/training/opts/13_qwen3_5_4b_privileged_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-4B`，Thinking，使用参考解特权上下文；学生：`Qwen3.5-4B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_13_Qwen3.5-4B_privileged_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/13_qwen3_5_4b_privileged_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **14 · Qwen3.5-9B · Thinking 特权教师 · G=5**
+
+  配置：[14_qwen3_5_9b_privileged_teacher_g5_100steps_8GPU.yaml](configs/training/opts/14_qwen3_5_9b_privileged_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-9B`，Thinking，使用参考解特权上下文；学生：`Qwen3.5-9B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_14_Qwen3.5-9B_privileged_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/14_qwen3_5_9b_privileged_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **15 · Qwen3.5-2B · No-thinking 无特权教师 · G=5**
+
+  配置：[15_qwen3_5_2b_nothinking_teacher_g5_100steps_8GPU.yaml](configs/training/opts/15_qwen3_5_2b_nothinking_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-2B`，普通题目上下文，无特权，No-thinking；学生：`Qwen3.5-2B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_15_Qwen3.5-2B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/15_qwen3_5_2b_nothinking_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **16 · Qwen3.5-4B · No-thinking 无特权教师 · G=5**
+
+  配置：[16_qwen3_5_4b_nothinking_teacher_g5_100steps_8GPU.yaml](configs/training/opts/16_qwen3_5_4b_nothinking_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-4B`，普通题目上下文，无特权，No-thinking；学生：`Qwen3.5-4B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_16_Qwen3.5-4B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/16_qwen3_5_4b_nothinking_teacher_g5_100steps_8GPU.yaml
+  ```
+
+- [ ] **17 · Qwen3.5-9B · No-thinking 无特权教师 · G=5**
+
+  配置：[17_qwen3_5_9b_nothinking_teacher_g5_100steps_8GPU.yaml](configs/training/opts/17_qwen3_5_9b_nothinking_teacher_g5_100steps_8GPU.yaml)。
+
+  教师：`Qwen3.5-9B`，普通题目上下文，无特权，No-thinking；学生：`Qwen3.5-9B`，Thinking，普通题目上下文。
+
+  参数：`G=5`、`tau=50`、`clip=4`，对数调度；训练 **100 steps**，最大回复 **8192 tokens**。
+
+  评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
+
+  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_17_Qwen3.5-9B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+
+  启动命令：
+
+  ```bash
+  bash scripts/start_train.sh configs/training/opts/17_qwen3_5_9b_nothinking_teacher_g5_100steps_8GPU.yaml
+  ```
+
 ## 共享训练与评估参数
 
 以上实验继承 [opts_8GPU.yaml](configs/common/opts_8GPU.yaml)：
@@ -190,8 +338,8 @@ redis-cli -p 6379 ping
 - LoRA rank 64、alpha 128，基础模型冻结；学习率 `2e-5`，梯度裁剪 `0.1`。
 - 训练采样：Thinking、最大回复 8192 tokens、temperature 1.0、top_p 1.0。
 - 评估覆盖 AMC23 和 AIME24 完整数据集，每题 16 个回复，记录 Avg@16、Pass@16、平均回复长度及截断率。
-- 评估采样：最大回复 32768 tokens、temperature 0.6、top_p 0.95，单次 Actor rollout 最多 64 条。
-- Actor 上下文预算为 40960，覆盖 8192 prompt + 32768 回复；Learner 训练序列预算为 16384。
+- 评估采样：01–11 最大回复 32768 tokens，12–17 为 49152 tokens；temperature 0.6、top_p 0.95，单次 Actor rollout 最多 64 条。
+- Actor 上下文预算：01–11 为 40960，12–17 为 57344，分别覆盖 8192 prompt + 32K/48K 回复；Learner 训练序列预算均为 16384。
 - vLLM 使用 CUDA Graph，`enforce_eager: false`。
 - SwanLab 使用公开项目 **[OPTS](https://swanlab.cn/@qhe/OPTS)**，Group 见各组实验。
 
@@ -201,7 +349,9 @@ redis-cli -p 6379 ping
 
 ## 目标分布与损失
 
-记初始冻结模型在普通上下文下的分布为 $p_0^t$，同一冻结模型在参考解上下文下的教师分布为 $q^t$。
+记初始冻结学生在普通 Thinking 上下文下的分布为 $p_0^t$，对应实验指定的冻结教师分布为 $q^t$。
+教师可以是同模型的特权 Thinking 分布、同模型的普通 No-thinking 分布，或独立 Instruct 模型的普通分布。
+教师在学生生成的同一回复 token 上给出分布，不另外采样教师回复；所有无特权设置均只向教师提供题目。
 学生 $p_\theta^t$ 只更新 LoRA，基础模型和教师保持冻结。
 训练步数为 $k$，回复 token 位置为 $t$。忽略 clip 的简化表达为：
 
@@ -212,7 +362,7 @@ p_{\mathrm{target},k}^{t}
 $$
 
 这是从初始模型朝教师移动并继续外推的方向。$\tau=50$ 时，第 100 步的幅度为 $a_{100}=G\log3$：
-01–04 的 $G=20$ 对应约 $21.972$，05–09 的 $G=10$ 对应约 $10.986$。
+01–04 的 $G=20$ 对应约 $21.972$，05–09 的 $G=10$ 对应约 $10.986$，10–17 的 $G=5$ 对应约 $5.493$。
 该幅度不是回复长度的直接控制器，1000 tokens 是实验目标，不是配置保证。
 
 实际计算使用基础模型和教师各自 Top-256 的并集 $S$，先将二者在 $S$ 内归一化。
@@ -229,7 +379,8 @@ $$
 学生在 $S+\mathrm{OTHER}$ 上最小化 $D_{\mathrm{KL}}(p_{\mathrm{target},k}^t\Vert p_\theta^t)$，
 对所有有效回复 token 求平均。目标不使用正确率奖励，不对 EOS 或低概率 token 设置特殊规则。
 
-插件为 `OPTSPlugin`，`algorithm.algo_name: opts`，公开指标使用 `opts/opts_*` 命名空间。
+同模型教师使用 `OPTSPlugin`，独立 Instruct 教师使用 `ExternalOPTSPlugin`；两者均为 `algorithm.algo_name: opts`，公开指标使用 `opts/opts_*` 命名空间。
+外部教师与学生必须通过词表、token ID 和特殊 token 一致性检查；$p_0$ 始终来自初始学生。
 它复用 signed-ray 计算后端。OPTS 检查点记录算法名、对数调度、参数及步数；
 不接受 TRA_v2 检查点直接续训，也不接受改变 G、tau、方向或调度的续训。
 

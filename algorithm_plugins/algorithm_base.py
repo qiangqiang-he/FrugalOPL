@@ -152,6 +152,9 @@ class _PluginRuntime(Protocol):
         temperature: float = 1.0,
     ) -> Signals: ...
 
+    def _plugin_compute_external_opts(self, batch: Signals, *, teacher_messages,
+                                      amplitude: float, clip: float) -> Signals: ...
+
     def _plugin_compute_tcdo(self, batch: Signals, *, teacher_prompts: Sequence[str], state: int,
                              temperature: float, plausible_fraction: float, chunk_size: int | None) -> Signals: ...
 
@@ -445,6 +448,18 @@ class AlgorithmPlugin:
             raise RuntimeError('compute_external_forward_kl() is only available inside a Learner objective.')
         return scope.runtime._plugin_compute_external_forward_kl(
             dict(batch), teacher_messages=teacher_messages, temperature=temperature)
+
+    def compute_external_opts(self, batch: Signals, *, teacher_messages, amplitude: float, clip: float) -> Signals:
+        """Fit an OPTS target from frozen Student p0 and an independent frozen q."""
+        from utils.tra_v2 import positive_number
+        scope = _ACTIVE_PLUGIN_SCOPE.get()
+        if scope is None or scope.worker != 'learner' or scope.phase != 'objective':
+            raise RuntimeError('compute_external_opts() requires a Learner objective scope.')
+        if (isinstance(amplitude, bool) or not isinstance(amplitude, (int, float))
+                or not math.isfinite(amplitude) or amplitude < 0):
+            raise ValueError('OPTS amplitude must be finite and nonnegative.')
+        return scope.runtime._plugin_compute_external_opts(dict(batch), teacher_messages=teacher_messages,
+            amplitude=float(amplitude), clip=positive_number(clip, 'opts_clip'))
 
     def compute_tra_v2(self, batch: Signals, *, teacher_prompts: Sequence[str],
                        amplitude: float, clip: float, direction: int = 1) -> Signals:

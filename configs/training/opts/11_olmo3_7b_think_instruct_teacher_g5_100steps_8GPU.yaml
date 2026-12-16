@@ -1,0 +1,38 @@
+# Paused by user: Think/Instruct special-token vocabularies require alignment.
+extends: 07_olmo3_7b_think_g10_100steps_8GPU.yaml
+run:
+  name: opts_11_Olmo-3-7B-Think_instruct_teacher_G5_tau50_100steps_8GPU
+  group: OLMo3
+  policy:
+    model_name_or_path: /models/Olmo-3-7B-Think
+  redis:
+    key_prefix: opts_11_olmo3_7b_think_instruct_teacher_g5_tau50
+learner:
+  distributed:
+    master_port: 32011
+  external_teacher:
+    enabled: true
+    model_name: Olmo-3-7B-Instruct
+    model_name_or_path: /models/Olmo-3-7B-Instruct
+    dtype: bfloat16
+    trust_remote_code: false
+    enable_thinking: false
+    olmo3_full_attention_yarn: true
+    hf_overrides:
+      max_position_embeddings: 65536
+      sliding_window: 4096
+      rope_parameters:
+        rope_type: yarn
+        rope_theta: 500000.0
+        original_max_position_embeddings: 8192
+        factor: 8.0
+        attention_factor: 1.2079441541679836
+        beta_fast: 32.0
+        beta_slow: 1.0
+algorithm:
+  plugin: ExternalOPTSPlugin
+  teacher_model_name: Olmo-3-7B-Instruct
+  enable_thinking: true
+  opts_gain: 5.0
+  opts_teacher_context: question
+  opts_teacher_enable_thinking: false

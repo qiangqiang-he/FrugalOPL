@@ -53,7 +53,8 @@ class SelfShotOPSDPlugin(KLOPSDPlugin):
                 {"role": "user", "content": question},
             ]
         return apply_generation_chat_template(
-            self._tokenizer, messages, enable_thinking=self._enable_thinking,
+            self._tokenizer, messages,
+            enable_thinking=getattr(self, '_teacher_enable_thinking', self._enable_thinking),
         )
 
     def compute_objective(self, batch: Signals) -> ObjectiveResult:

@@ -1,0 +1,22 @@
+extends: 12_qwen3_5_2b_privileged_teacher_g5_100steps_8GPU.yaml
+run:
+  name: opts_15_Qwen3.5-2B_nothinking_teacher_G5_tau50_100steps_8GPU
+  group: Qwen3.5
+  policy:
+    model_name_or_path: /models/Qwen3.5-2B
+  redis:
+    key_prefix: opts_15_qwen3_5_2b_nothinking_teacher_g5_tau50
+learner:
+  distributed:
+    master_port: 32015
+actor:
+  engine:
+    max_model_len: 57344
+  evaluation:
+    generation:
+      max_response_length: 49152
+algorithm:
+  enable_thinking: true
+  opts_gain: 5.0
+  opts_teacher_context: question
+  opts_teacher_enable_thinking: false

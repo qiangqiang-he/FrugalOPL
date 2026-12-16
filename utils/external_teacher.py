@@ -25,7 +25,7 @@ def external_teacher_config(config):
         if not isinstance(result.get(key), str) or not result[key].strip():
             raise ValueError(f'learner.external_teacher.{key} must be a non-empty string.')
     if result.get('enable_thinking', False) is not False:
-        raise ValueError('External FKL requires external Teacher No thinking mode.')
+        raise ValueError('External distillation requires external Teacher No thinking mode.')
     if type(result.get('trust_remote_code', False)) is not bool:
         raise ValueError('external_teacher.trust_remote_code must be boolean.')
     if result.get('dtype', 'bfloat16') not in ('bfloat16', 'float16', 'float32'):
@@ -82,13 +82,15 @@ class FrozenExternalTeacher:
     def initialize(self, student_tokenizer, student_model):
         if self.model is not None:
             return
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from transformers import AutoTokenizer
+        from utils.policy_model import policy_model_factory, policy_model_config_kwargs
         source = os.path.expanduser(self.config['model_name_or_path'])
         trust = self.config.get('trust_remote_code', False)
         tokenizer = AutoTokenizer.from_pretrained(source, trust_remote_code=trust)
-        model = AutoModelForCausalLM.from_pretrained(source,
+        model = policy_model_factory(self.config).from_pretrained(source,
             torch_dtype=getattr(torch, self.config.get('dtype', 'bfloat16')),
-            trust_remote_code=trust, attn_implementation='sdpa')
+            trust_remote_code=trust, attn_implementation='sdpa',
+            **policy_model_config_kwargs(self.config, model_path=source))
         model.config.use_cache = False
         model.requires_grad_(False)
         model.eval()

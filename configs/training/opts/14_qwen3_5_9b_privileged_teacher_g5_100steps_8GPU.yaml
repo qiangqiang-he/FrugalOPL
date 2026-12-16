@@ -1,0 +1,24 @@
+extends:
+  - ../../common/opts_8GPU.yaml
+  - ../../models/qwen3_5_9b.yaml
+run:
+  name: opts_14_Qwen3.5-9B_privileged_teacher_G5_tau50_100steps_8GPU
+  group: Qwen3.5
+  policy:
+    model_name_or_path: /models/Qwen3.5-9B
+  redis:
+    key_prefix: opts_14_qwen3_5_9b_privileged_teacher_g5_tau50
+learner:
+  distributed:
+    master_port: 32014
+actor:
+  engine:
+    max_model_len: 57344
+  evaluation:
+    generation:
+      max_response_length: 49152
+algorithm:
+  enable_thinking: true
+  opts_gain: 5.0
+  opts_teacher_context: privileged
+  opts_teacher_enable_thinking: true

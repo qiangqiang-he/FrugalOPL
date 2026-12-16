@@ -59,3 +59,71 @@ def external_forward_kl(learner, batch, *, teacher_messages, temperature=1.):
         return {key: value if i == 0 else value.detach() for i, (key, value) in enumerate(zip(keys, values, strict=True))}
     finally:
         student.train(prior_training)
+
+
+def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
+    """Exactly the signed OPTS target with p0 from Student and q from Teacher."""
+    from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values
+    if not learner.lora_enabled or learner.teacher_sync_interval != -1 or not torch.is_grad_enabled():
+        raise ValueError('External OPTS requires LoRA gradients and frozen references.')
+    if not isinstance(teacher_messages, (list, tuple)) or len(teacher_messages) != 1:
+        raise ValueError('External OPTS scores one response-aligned rollout at a time.')
+    messages = validate_teacher_messages(teacher_messages[0])
+    if len(messages) != 1:
+        raise ValueError('External OPTS requires a question-only Teacher without privileged context.')
+    teacher = learner.external_teacher
+    if teacher is None or teacher.model is None:
+        raise RuntimeError('External OPTS requires an initialized independent Teacher.')
+    if teacher.model.training or any(p.requires_grad for p in teacher.model.parameters()):
+        raise RuntimeError('External OPTS Teacher must stay frozen and in eval mode.')
+    if next(teacher.model.parameters()).device != learner.device:
+        raise RuntimeError('External OPTS Teacher must use the Learner device.')
+    student = learner._module()
+    ordinary = learner._prepare_forward_batch(batch, prompts=None, prompt_ids=None)
+    _, teacher_ids = teacher.prompt_ids(messages)
+    prepared_q = learner._prepare_forward_batch(batch, prompts=None, prompt_ids=[teacher_ids])
+    config_q = getattr(teacher.model.config, 'text_config', teacher.model.config)
+    limit = getattr(config_q, 'max_position_embeddings', None)
+    if limit is not None and prepared_q['input_ids'].shape[1] > limit:
+        raise ValueError('External OPTS Teacher context exceeded.')
+    length = ordinary['response_ids'].shape[1]
+    chunk = learner.execution_cfg.get('tra_v2_head_token_chunk_size', length)
+    if type(chunk) is not int or chunk < 1:
+        raise ValueError('tra_v2_head_token_chunk_size must be positive.')
+    student_head = learner._lm_head(student)
+    teacher_head = learner._lm_head(teacher.model)
+    prior = bool(student.training)
+    def hidden(model, prepared):
+        first = prepared['prompt_ids'].shape[1]-1
+        return learner._forward_hidden(model, input_ids=prepared['input_ids'],
+            attention_mask=prepared['attention_mask'], position_ids=prepared['position_ids'])[:, first:first+length]
+    def score(current, initial, q):
+        before = bool(student.training)
+        try:
+            student.eval()
+            with learner._disable_lora(student), torch.no_grad():
+                base_logits = student_head(initial)
+                teacher_logits = teacher_head(q)
+                fixed = prepare_reference(base_logits, teacher_logits, top_k=learner.kl_top_k)
+                del base_logits, teacher_logits
+            student.train()
+            values = token_values(student_head(current), amplitude=amplitude, clip=clip, direction=-1, **fixed)
+            return tuple(values[key] for key in TRA_V2_KEYS)
+        finally:
+            student.train(before)
+    try:
+        student.eval()
+        with learner._disable_lora(student), torch.no_grad():
+            initial = hidden(student, ordinary).detach()
+        with torch.no_grad():
+            q = hidden(teacher.model, prepared_q).detach()
+        student.train()
+        current = hidden(student, ordinary)
+        chunks = [checkpoint(score, current[:, start:start+chunk], initial[:, start:start+chunk],
+                             q[:, start:start+chunk], use_reentrant=False)
+                  for start in range(0, length, chunk)]
+        values = [torch.cat([part[index] for part in chunks], dim=1) for index in range(len(TRA_V2_KEYS))]
+        return {key: value if index == 0 else value.detach()
+                for index, (key, value) in enumerate(zip(TRA_V2_KEYS, values, strict=True))}
+    finally:
+        student.train(prior)
