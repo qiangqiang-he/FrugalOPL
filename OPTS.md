@@ -385,6 +385,28 @@ $$
 它复用 signed-ray 计算后端。OPTS 检查点记录算法名、对数调度、参数及步数；
 不接受 TRA_v2 检查点直接续训，也不接受改变 G、tau、方向或调度的续训。
 
+## 学生的方向位置
+
+SwanLab 记录 `opts/opts_directional_position`，衡量当前学生沿冻结初始学生 $p_0$ 到冻结教师 $q_0$ 的方向位置。
+它与设定训练目标的 `opts_amplitude` 分开：初始学生为 0，教师为 1，负数与大于 1 的数值均保留。
+
+每个回答前缀固定取 $p_0$ 与 $q_0$ 各自 Top-1024 的并集 $S$，在 $S$ 内分别归一化三个分布，记为 $p_0^S,q_0^S,p_\theta^S$，统计
+
+$$
+\hat a=
+\frac{\sum_h\langle q_0^S-p_0^S,\log p_\theta^S-\log p_0^S\rangle}
+{\sum_h\langle q_0^S-p_0^S,\log q_0^S-\log p_0^S\rangle}.
+$$
+
+- 诊断参数为 `opts_position_top_k: 1024`，并集至多 2048 个 token；训练损失仍使用原来的 Top-256 并集。该位置是条件化 Top-K 坐标。
+- 在选中项上用 FP32 计算，分子和分母以 FP64 汇总；分块、micro-batch 和多卡分别累加后统一相除，不平均各 token 的位置比值。
+- 复用训练已有的三个模型 forward，仅保留 Top-K 张量与逐前缀统计，不缓存全词表分布。位置统计不产生梯度，也不进入训练损失。
+- 第 11 组先排除不一致的 10 个 ID；位置指标与损失使用同一个有效回答前缀 mask。
+- 同时记录分子、分母的全局有效前缀均值 `opts_position_numerator`、`opts_position_denominator`，平均有效并集大小 `opts_position_support_size` 和 `opts_position_valid`。平均分母不超过 `opts_position_min_denominator: 1.0e-8` 时不生成位置点；该阈值用于数值判定。
+- 测量使用当前 rollout 的回答前缀，属于优化前策略。`opts_position_policy_step` 标明对应 checkpoint；位置曲线使用该 step，常规训练指标继续使用完成优化的 step。
+
+条件化同一个固定 $S$ 后，未裁剪几何路径上的策略仍可恢复原系数 $a$。OPTS 的 clip 与 S+OTHER 训练目标、学生偏离路径，以及不同 step 的前缀分布变化，都会影响实际测得的位置；不应要求它等于目标幅度。跨 checkpoint 的严格横向比较应固定同一批回答前缀。
+
 ## OLMo3 的原生 YaRN
 
 正式模型为 [allenai/Olmo-3-7B-Think](https://huggingface.co/allenai/Olmo-3-7B-Think)。

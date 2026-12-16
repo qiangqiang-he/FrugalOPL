@@ -61,9 +61,11 @@ def external_forward_kl(learner, batch, *, teacher_messages, temperature=1.):
         student.train(prior_training)
 
 
-def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
+def external_opts(learner, batch, *, teacher_messages, amplitude, clip, position_top_k=None):
     """Exactly the signed OPTS target with p0 from Student and q from Teacher."""
     from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values
+    from utils.directional_position import POSITION_KEYS, prepare_position_reference, position_token_terms
+    keys = TRA_V2_KEYS + (POSITION_KEYS if position_top_k is not None else ())
     if not learner.lora_enabled or learner.teacher_sync_interval != -1 or not torch.is_grad_enabled():
         raise ValueError('External OPTS requires LoRA gradients and frozen references.')
     if not isinstance(teacher_messages, (list, tuple)) or len(teacher_messages) != 1:
@@ -120,10 +122,15 @@ def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
                 base_logits = output_logits(student_head, initial)
                 teacher_logits = output_logits(teacher_head, q)
                 fixed = prepare_reference(base_logits, teacher_logits, top_k=learner.kl_top_k)
+                position = (prepare_position_reference(base_logits, teacher_logits, top_k=position_top_k)
+                            if position_top_k is not None else None)
                 del base_logits, teacher_logits
             student.train()
-            values = token_values(output_logits(student_head, current), amplitude=amplitude, clip=clip, direction=-1, **fixed)
-            return tuple(values[key] for key in TRA_V2_KEYS)
+            logits = output_logits(student_head, current)
+            values = token_values(logits, amplitude=amplitude, clip=clip, direction=-1, **fixed)
+            if position is not None:
+                values.update(position_token_terms(logits, **position))
+            return tuple(values[key] for key in keys)
         finally:
             student.train(before)
     try:
@@ -137,8 +144,8 @@ def external_opts(learner, batch, *, teacher_messages, amplitude, clip):
         chunks = [checkpoint(score, current[:, start:start+chunk], initial[:, start:start+chunk],
                              q[:, start:start+chunk], use_reentrant=False)
                   for start in range(0, length, chunk)]
-        values = [torch.cat([part[index] for part in chunks], dim=1) for index in range(len(TRA_V2_KEYS))]
+        values = [torch.cat([part[index] for part in chunks], dim=1) for index in range(len(keys))]
         return {key: value if index == 0 else value.detach()
-                for index, (key, value) in enumerate(zip(TRA_V2_KEYS, values, strict=True))}
+                for index, (key, value) in enumerate(zip(keys, values, strict=True))}
     finally:
         student.train(prior)

@@ -1364,14 +1364,16 @@ class Controller:
         history_item: Mapping[str, object],
         *,
         started: float,
+        minimum_position_step: int = 0,
     ) -> None:
         """Record one complete training update in the single experiment.
 
         The Controller receives all detached worker telemetry only after the
         Learner has completed the logical optimizer update. Emitting every
         configured Worker namespace together at that boundary gives every
-        chart the same global-step axis without making any Worker an
-        independent experiment writer.
+        ordinary chart the completed-step axis without making any Worker an
+        independent experiment writer. Pre-update position diagnostics use
+        their measured policy step.
         """
 
         completed_step = int(history_item["completed_step"])
@@ -1424,6 +1426,18 @@ class Controller:
             else {}
         )
 
+        # Directional coordinates score the policy used for this batch's forward,
+        # before its optimizer update. Keep the chart aligned with that checkpoint.
+        position_step = algorithm_metrics.get('opts_position_policy_step')
+        position_keys = {key for key in algorithm_metrics
+                         if key.startswith('opts_position_') or key == 'opts_directional_position'}
+        if (isinstance(position_step, (int, float)) and not isinstance(position_step, bool)
+                and math.isfinite(position_step) and int(position_step) == position_step
+                and minimum_position_step <= position_step < completed_step):
+            self._swanlab.log_components(
+                {'algorithm': {key: algorithm_metrics[key] for key in position_keys}}, step=int(position_step))
+        algorithm_metrics = {key: value for key, value in algorithm_metrics.items() if key not in position_keys}
+
         # Learner mirrors algorithm metrics by design, then appends its own
         # optimizer and execution telemetry (learning rate, grad norm, etc.).
         learner_metrics = dict(algorithm_metrics)
@@ -1435,6 +1449,8 @@ class Controller:
             )
         )
         learner_metrics.pop("objective", None)
+        for key in position_keys:
+            learner_metrics.pop(key, None)
         components: dict[str, Mapping[str, object]] = {
             self.controller_node.node_id: controller_metrics,
             self.learner_node.node_id: learner_metrics,
@@ -1569,7 +1585,8 @@ class Controller:
             # between committing progress and sending it to SwanLab; an SDK
             # that already stored this step ignores the same-valued replay.
             self._log_completed_training_batch(
-                self.train_history[-1], started=time.time() - self._restored_elapsed_seconds
+                self.train_history[-1], started=time.time() - self._restored_elapsed_seconds,
+                minimum_position_step=resumed_steps,
             )
         for result in self.evaluation_history:
             if result.get("step") == resumed_steps:

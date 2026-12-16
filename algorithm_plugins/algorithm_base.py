@@ -140,6 +140,7 @@ class _PluginRuntime(Protocol):
 
     def _plugin_compute_tra_v2(
         self, batch: Signals, *, teacher_prompts: Sequence[str], amplitude: float, clip: float, direction: int = 1,
+        position_top_k: int | None = None,
     ) -> Signals: ...
 
     def _plugin_compute_ratio_kl(
@@ -153,7 +154,7 @@ class _PluginRuntime(Protocol):
     ) -> Signals: ...
 
     def _plugin_compute_external_opts(self, batch: Signals, *, teacher_messages,
-                                      amplitude: float, clip: float) -> Signals: ...
+                                      amplitude: float, clip: float, position_top_k: int | None = None) -> Signals: ...
 
     def _plugin_compute_tcdo(self, batch: Signals, *, teacher_prompts: Sequence[str], state: int,
                              temperature: float, plausible_fraction: float, chunk_size: int | None) -> Signals: ...
@@ -449,7 +450,8 @@ class AlgorithmPlugin:
         return scope.runtime._plugin_compute_external_forward_kl(
             dict(batch), teacher_messages=teacher_messages, temperature=temperature)
 
-    def compute_external_opts(self, batch: Signals, *, teacher_messages, amplitude: float, clip: float) -> Signals:
+    def compute_external_opts(self, batch: Signals, *, teacher_messages, amplitude: float, clip: float,
+                              position_top_k: int | None = None) -> Signals:
         """Fit an OPTS target from frozen Student p0 and an independent frozen q."""
         from utils.tra_v2 import positive_number
         scope = _ACTIVE_PLUGIN_SCOPE.get()
@@ -458,11 +460,17 @@ class AlgorithmPlugin:
         if (isinstance(amplitude, bool) or not isinstance(amplitude, (int, float))
                 or not math.isfinite(amplitude) or amplitude < 0):
             raise ValueError('OPTS amplitude must be finite and nonnegative.')
+        extra = {}
+        if position_top_k is not None:
+            if type(position_top_k) is not int or position_top_k < 1:
+                raise ValueError('position_top_k must be a positive integer.')
+            extra['position_top_k'] = position_top_k
         return scope.runtime._plugin_compute_external_opts(dict(batch), teacher_messages=teacher_messages,
-            amplitude=float(amplitude), clip=positive_number(clip, 'opts_clip'))
+            amplitude=float(amplitude), clip=positive_number(clip, 'opts_clip'), **extra)
 
     def compute_tra_v2(self, batch: Signals, *, teacher_prompts: Sequence[str],
-                       amplitude: float, clip: float, direction: int = 1) -> Signals:
+                       amplitude: float, clip: float, direction: int = 1,
+                       position_top_k: int | None = None) -> Signals:
         """Fit the detached frozen-base TRA_v2 target in a Learner objective."""
         from utils.tra_v2 import positive_number
         scope = _ACTIVE_PLUGIN_SCOPE.get()
@@ -473,8 +481,13 @@ class AlgorithmPlugin:
             raise ValueError('TRA_v2 amplitude must be finite and nonnegative.')
         if type(direction) is not int or direction not in (-1, 1):
             raise ValueError('TRA_v2 direction must be the integer -1 or 1.')
+        extra = {}
+        if position_top_k is not None:
+            if type(position_top_k) is not int or position_top_k < 1:
+                raise ValueError('position_top_k must be a positive integer.')
+            extra['position_top_k'] = position_top_k
         return scope.runtime._plugin_compute_tra_v2(dict(batch), teacher_prompts=prompts,
-            amplitude=float(amplitude), clip=positive_number(clip, 'tra_v2_clip'), direction=direction)
+            amplitude=float(amplitude), clip=positive_number(clip, 'tra_v2_clip'), direction=direction, **extra)
 
     def compute_ratio_kl(
         self, batch: Signals, *, teacher_prompts: Sequence[str],

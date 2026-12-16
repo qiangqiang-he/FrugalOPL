@@ -1,6 +1,7 @@
 """OPTS: a logarithmically advancing target toward and beyond frozen Teacher."""
 from dataclasses import replace
 from collections.abc import Mapping
+import math
 
 import torch
 
@@ -8,6 +9,8 @@ from utils.algorithm_runtime import apply_generation_chat_template, controller_q
 from utils.prompts import render_prompt_from_record
 from utils.tensor_signals import masked_token_mean
 from utils.external_teacher import validate_excluded_token_ids
+from utils.directional_position import POSITION_KEYS, position_metric_means
+from utils.tra_v2 import positive_number
 
 from .algorithm_base import ObjectiveResult
 from .plugin_registry import register_plugin_class
@@ -28,9 +31,14 @@ class OPTSPlugin(TRAV2Plugin):
             raise ValueError('OPTS uses opts_clip, opts_gain and opts_tau; TRA parameters are not accepted.')
         unknown = {key for key in cfg if key.startswith('opts_')} - {
             'opts_clip', 'opts_gain', 'opts_tau', 'opts_teacher_context', 'opts_teacher_enable_thinking',
-            'opts_excluded_token_ids'}
+            'opts_excluded_token_ids', 'opts_position_top_k', 'opts_position_min_denominator'}
         if unknown:
             raise ValueError(f'Unknown OPTS parameters: {sorted(unknown)}')
+        self._position_top_k = cfg.pop('opts_position_top_k', 1024)
+        if type(self._position_top_k) is not int or self._position_top_k < 1:
+            raise ValueError('opts_position_top_k must be a positive integer.')
+        self._position_min_denominator = positive_number(
+            cfg.pop('opts_position_min_denominator', 1e-8), 'opts_position_min_denominator')
         self._excluded_token_ids = validate_excluded_token_ids(cfg.pop('opts_excluded_token_ids', ()))
         if self._excluded_token_ids and not self.requires_external_teacher:
             raise ValueError('OPTS token exclusions require an independent external Teacher.')
@@ -77,12 +85,40 @@ class OPTSPlugin(TRAV2Plugin):
         return prompt
 
     def compute_objective(self, batch):
-        result = super().compute_objective(batch)
-        metrics = _opts_metrics(result.metrics)
-        return ObjectiveResult(result.objective, metrics, result.valid_token_count, frozenset(metrics))
+        values = self.compute_tra_v2(batch, teacher_prompts=batch.get('teacher_prompts'),
+            amplitude=self.amplitude, clip=self.clip, direction=self.direction,
+            position_top_k=self._position_top_k)
+        return self._objective_from_values(values, batch['response_mask'].bool())
+
+    def _objective_from_values(self, values, mask, *, extra_metrics=None):
+        position = position_metric_means(values, mask)
+        metrics = _opts_metrics({key: masked_token_mean(value, mask).detach()
+                                for key, value in values.items() if key not in POSITION_KEYS})
+        loss = masked_token_mean(values['tra_v2_loss'], mask)
+        metrics.update(position)
+        metrics['opts_amplitude'] = loss.detach().new_tensor(self.amplitude)
+        metrics['opts_direction'] = loss.detach().new_tensor(-1)
+        weighted = frozenset(metrics)
+        metrics.update(extra_metrics or {})
+        return ObjectiveResult(-loss, metrics, mask.sum().detach(), weighted,
+                               requires_optimizer_step=bool(mask.any()))
 
     def on_training_step_completed(self, *, step, metrics):
-        return _opts_metrics(super().on_training_step_completed(step=step, metrics=metrics))
+        policy_step = self.completed
+        result = _opts_metrics(super().on_training_step_completed(step=step, metrics=metrics))
+        numerator, denominator = (metrics.get(key) for key in POSITION_KEYS[:2])
+        valid = (isinstance(numerator, (int, float)) and isinstance(denominator, (int, float))
+                 and math.isfinite(numerator) and math.isfinite(denominator)
+                 and denominator > self._position_min_denominator)
+        result.update(opts_position_valid=int(valid), opts_position_top_k=self._position_top_k,
+                      opts_position_policy_step=policy_step)
+        if valid:
+            value = numerator / denominator
+            if math.isfinite(value):
+                result['opts_directional_position'] = value
+            else:
+                result['opts_position_valid'] = 0
+        return result
 
     def training_state_dict(self):
         state = {**super().training_state_dict(), 'algorithm': 'opts', 'schedule': 'logarithmic'}
@@ -117,7 +153,8 @@ class ExternalOPTSPlugin(OPTSPlugin):
 
     def compute_objective(self, batch):
         values = self.compute_external_opts(batch, teacher_messages=batch.get('teacher_messages'),
-                                            amplitude=self.amplitude, clip=self.clip)
+                                            amplitude=self.amplitude, clip=self.clip,
+                                            position_top_k=self._position_top_k)
         mask = batch['response_mask'].bool()
         if self._excluded_token_ids:
             original = mask
@@ -125,16 +162,10 @@ class ExternalOPTSPlugin(OPTSPlugin):
             # A different token meaning would also invalidate all subsequent Teacher prefixes.
             matched = ~torch.isin(batch['response_ids'], excluded)
             mask = mask & matched.to(torch.int64).cumprod(dim=-1).bool()
-        metrics = {key.replace('tra_v2_', 'opts_', 1): masked_token_mean(value, mask).detach()
-                   for key, value in values.items()}
-        loss = masked_token_mean(values['tra_v2_loss'], mask)
-        metrics['opts_amplitude'] = loss.detach().new_tensor(self.amplitude)
-        metrics['opts_direction'] = loss.detach().new_tensor(-1)
-        weighted = frozenset(metrics)
+        extra_metrics = {}
         if self._excluded_token_ids:
-            metrics['opts_excluded_response_fraction'] = 1 - mask.sum().to(loss.dtype) / original.sum().clamp_min(1)
-        return ObjectiveResult(-loss, metrics, mask.sum().detach(), weighted,
-                               requires_optimizer_step=bool(mask.any()))
+            extra_metrics['opts_excluded_response_fraction'] = 1 - mask.sum().float() / original.sum().clamp_min(1)
+        return self._objective_from_values(values, mask, extra_metrics=extra_metrics)
 
     def training_state_dict(self):
         state = {**super().training_state_dict(), 'teacher_source': 'external_frozen_model',

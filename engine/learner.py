@@ -1886,9 +1886,10 @@ class Learner:
         from engine.external_distillation import external_forward_kl
         return external_forward_kl(self, batch, teacher_messages=teacher_messages, temperature=temperature)
 
-    def _plugin_compute_external_opts(self, batch, *, teacher_messages, amplitude, clip):
+    def _plugin_compute_external_opts(self, batch, *, teacher_messages, amplitude, clip, position_top_k=None):
         from engine.external_distillation import external_opts
-        return external_opts(self, batch, teacher_messages=teacher_messages, amplitude=amplitude, clip=clip)
+        return external_opts(self, batch, teacher_messages=teacher_messages, amplitude=amplitude, clip=clip,
+                             position_top_k=position_top_k)
 
     def _plugin_compute_rado(self, batch, *, teacher_prompts, eta, scoring_only=False):
         from utils.rado import RADO_KEYS, rado_token_values
@@ -1931,7 +1932,7 @@ class Learner:
         return {key: torch.tensor([row[key] for row in ordered], dtype=torch.float64)
                 for key in ordered[0]}
 
-    def _plugin_compute_tra_v2(self, batch, *, teacher_prompts, amplitude, clip, direction=1):
+    def _plugin_compute_tra_v2(self, batch, *, teacher_prompts, amplitude, clip, direction=1, position_top_k=None):
         """Three aligned forwards: frozen ordinary base, privileged base, Student.
 
         Checkpoint the output-head work so full-vocabulary frozen logits do
@@ -1939,6 +1940,8 @@ class Learner:
         """
         from torch.utils.checkpoint import checkpoint
         from utils.tra_v2 import TRA_V2_KEYS, prepare_reference, token_values
+        from utils.directional_position import POSITION_KEYS, prepare_position_reference, position_token_terms
+        keys = TRA_V2_KEYS + (POSITION_KEYS if position_top_k is not None else ())
         if not self.lora_enabled or self.teacher_sync_interval != -1 or not torch.is_grad_enabled():
             raise ValueError('TRA_v2 requires LoRA gradients and frozen base/Teacher.')
         module = self._module()
@@ -1964,6 +1967,18 @@ class Learner:
             return self._forward_hidden(module, input_ids=prepared['input_ids'],
                 attention_mask=prepared['attention_mask'], position_ids=prepared['position_ids'])[:, first:first + length]
 
+        def references(base_logits, teacher_logits):
+            fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
+            position = (prepare_position_reference(base_logits, teacher_logits, top_k=position_top_k)
+                        if position_top_k is not None else None)
+            return fixed, position
+
+        def scores(logits, fixed, position):
+            values = token_values(logits, amplitude=amplitude, clip=clip, direction=direction, **fixed)
+            if position is not None:
+                values.update(position_token_terms(logits, **position))
+            return tuple(values[key] for key in keys)
+
         def score(current, reference, privileged):
             if frozen_linear_head:
                 # A frozen Linear has identical train/eval behavior and no
@@ -1971,21 +1986,19 @@ class Learner:
                 with torch.no_grad():
                     base_logits = head(reference)
                     teacher_logits = head(privileged)
-                    fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
+                    fixed, position = references(base_logits, teacher_logits)
                     del base_logits, teacher_logits
-                values = token_values(head(current), amplitude=amplitude, clip=clip, direction=direction, **fixed)
-                return tuple(values[key] for key in TRA_V2_KEYS)
+                return scores(head(current), fixed, position)
             before = bool(module.training)
             try:
                 module.eval()
                 with self._disable_lora(module), torch.no_grad():
                     base_logits = head(reference)
                     teacher_logits = head(privileged)
-                    fixed = prepare_reference(base_logits, teacher_logits, top_k=self.kl_top_k)
+                    fixed, position = references(base_logits, teacher_logits)
                     del base_logits, teacher_logits
                 module.train()
-                values = token_values(head(current), amplitude=amplitude, clip=clip, direction=direction, **fixed)
-                return tuple(values[key] for key in TRA_V2_KEYS)
+                return scores(head(current), fixed, position)
             finally:
                 module.train(before)
 
@@ -2003,9 +2016,9 @@ class Learner:
                                  privileged[:, start:start + head_chunk], use_reentrant=False)
                       for start in range(0, length, head_chunk)]
             values = tuple(torch.cat([chunk[index] for chunk in chunks], dim=1)
-                           for index in range(len(TRA_V2_KEYS)))
+                           for index in range(len(keys)))
             return {key: value if key == TRA_V2_KEYS[0] else value.detach()
-                    for key, value in zip(TRA_V2_KEYS, values, strict=True)}
+                    for key, value in zip(keys, values, strict=True)}
         finally:
             module.train(prior)
 
