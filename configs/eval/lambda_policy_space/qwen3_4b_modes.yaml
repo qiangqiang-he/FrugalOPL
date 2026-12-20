@@ -1,0 +1,10 @@
+extends: _common.yaml
+run:
+  name: Qwen3-4B_Thinking_to_NoThinking
+  output_dir: outputs/lambda_policy_space/qwen3_4b_modes
+  policy:
+    model_name_or_path: Qwen3-4B
+logits_fusion:
+  model_b: Qwen3-4B
+  template_kwargs_a: {enable_thinking: true}
+  template_kwargs_b: {enable_thinking: false}

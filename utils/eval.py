@@ -1194,6 +1194,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     config_path = Path(args.config).expanduser().resolve()
     config = load_evaluation_config(config_path)
+    if config.get("logits_fusion", {}).get("enabled", False):
+        from utils.fusion_eval import run_fusion
+        run_fusion(config)
+        return
     if config.get('collection', {}).get('enabled', False):
         if config['collection'].get('kind') == 'correct':
             from utils.correct_solution_collection import run_correct_solution_collection

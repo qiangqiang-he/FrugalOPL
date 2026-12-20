@@ -1,0 +1,47 @@
+run:
+  group: Lambda_Policy_Space
+  swanlab:
+    enabled: true
+    project: OPTS
+    workspace: qhe
+    mode: online
+  policy:
+    dtype: bfloat16
+logits_fusion:
+  enabled: true
+  model_root: ../models
+  single_model_endpoints: true
+  lambdas: [-2.0, -1.8, -1.6, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2, 0.0,
+            0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    enforce_eager: false
+    tensor_parallel_size: 1
+    gpu_memory_utilization: 0.92
+    max_model_len: 18432
+    max_num_seqs: 24
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    enable_prefix_caching: false
+    disable_cascade_attn: true
+    attention_config:
+      backend: FLASH_ATTN
+      flash_attn_version: 3
+    block_size: 16
+    compilation_config:
+      cudagraph_mode: FULL_DECODE_ONLY
+      cudagraph_capture_sizes: [1, 2, 4, 8, 12, 16, 20, 24]
+  evaluation:
+    datasets: [AMC23, LogicBench]
+    dataset_path: data/OPTS_test.json
+    max_examples: null
+    rollouts_per_prompt: 16
+    rollouts_per_batch: 64
+    save_rollouts: false
+    generation:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      max_response_length: 16384
+      seed: 42

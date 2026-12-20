@@ -1,0 +1,15 @@
+extends: _common.yaml
+run:
+  name: OLMo-3-7B_Think_to_Instruct
+  output_dir: outputs/lambda_policy_space/olmo3_7b
+  policy:
+    model_name_or_path: Olmo-3-7B-Think
+logits_fusion:
+  model_b: Olmo-3-7B-Instruct
+  exclude_olmo_reserved: true
+actor:
+  engine:
+    disable_hybrid_kv_cache_manager: true
+    max_num_seqs: 8
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 6, 8]

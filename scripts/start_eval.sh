@@ -119,7 +119,7 @@ rm -f -- "${status_path}"
 # An existing tmux server may retain another task's environment. Put the GPU
 # registration and selected runtime directly on the eventual Python command.
 python_dir="$(dirname -- "${python_bin}")"
-runtime_variables=(CONDA_PREFIX CUDA_HOME CUDA_PATH LD_LIBRARY_PATH
+runtime_variables=(CONDA_PREFIX CUDA_HOME CUDA_PATH LD_LIBRARY_PATH FUSION_MODEL_ROOT
     TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR TORCH_EXTENSIONS_DIR
     VLLM_CACHE_ROOT HF_HOME CUDA_CACHE_PATH TORCH_HOME CUDA_VISIBLE_DEVICES FRUGALOPL_MODEL_PATH
     FRUGALOPL_LORA_PATH FRUGALOPL_TRAIN_CONFIG)

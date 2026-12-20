@@ -1,6 +1,8 @@
 # FrugalOPL
 A lightweight framework for efficient on-policy learning in LLMs.
 
+**Lambda Policy Space** · [H800 八卡启动指南](docs/lambda_policy_space.md)覆盖 Qwen3-4B 2507、Qwen3-4B 双思考模式及 OLMo-3-7B 三组策略融合，按 21 个 λ 逐组评估 AMC23 和 LogicBench。
+
 Qwen3-1.7B / 4B / 8B 的六组 **FKL / Standard-OPSD 梯度相似度实验**：8 卡共卡、每轮 4 个 batch、每 batch 16×4、100 steps、No thinking、回复上限 4096、无评估，配置与启动命令见 [实验说明](docs/fkl_standard_opsd_gradient.md)。
 
 TRA_v2 的15组八卡配置与18组solution消融（standard-OPSD、TRA_v2、FKL各6组），编号、参数和各组启动命令见 [TRA_v2 实验启动清单](docs/tra_v2.md)。
