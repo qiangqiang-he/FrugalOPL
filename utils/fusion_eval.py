@@ -1,4 +1,4 @@
-"""Sequential two-policy sweeps with FrugalOPL's evaluation prompt and grader."""
+"""Sequential logits and parameter sweeps with FrugalOPL's evaluation prompt and grader."""
 
 from __future__ import annotations
 
@@ -38,7 +38,15 @@ def check_vocab(left, right, family, allow_reserved):
     raise ValueError("Incompatible token ID mappings")
 
 
-def prepare_prompts(paths, records, engine, generation, fusion):
+def fusion_options(config):
+    modes = [key for key in ("parameter_fusion", "logits_fusion")
+             if config.get(key, {}).get("enabled", False)]
+    if len(modes) != 1:
+        raise ValueError("Enable exactly one fusion method")
+    return config[modes[0]], modes[0] == "parameter_fusion"
+
+
+def prepare_prompts(paths, records, engine, generation, fusion, *, parameters=False):
     from transformers import AutoTokenizer
 
     configs = [read_json(p / "config.json") for p in paths]
@@ -48,24 +56,31 @@ def prepare_prompts(paths, records, engine, generation, fusion):
         cfg["dtype"] = cfg.pop("torch_dtype", cfg.get("dtype"))
     if configs[0] != configs[1] or family not in ("qwen3", "olmo3"):
         raise ValueError("Expected matching Qwen3 or OLMo3 architectures")
-    if family == "olmo3" and not engine.get("disable_hybrid_kv_cache_manager"):
+    if not parameters and family == "olmo3" and not engine.get("disable_hybrid_kv_cache_manager"):
         raise ValueError("Keep full page tables for shifted OLMo sliding attention")
     tokenizers = [AutoTokenizer.from_pretrained(p, local_files_only=True) for p in paths]
-    excluded = check_vocab(*tokenizers, family, fusion.get("exclude_olmo_reserved", False))
+    excluded = check_vocab(*tokenizers, family, parameters or fusion.get("exclude_olmo_reserved", False))
     stops = [read_json(p / "generation_config.json")["eos_token_id"] for p in paths]
     if stops[0] != stops[1] or tokenizers[0].eos_token_id != tokenizers[1].eos_token_id:
         raise ValueError("EOS token IDs differ")
     prompts = []
-    for side, tokenizer in zip(("a", "b"), tokenizers, strict=True):
+    if parameters:
+        if fusion.get("template") != "student" or paths[0] == paths[1]:
+            raise ValueError("Use two distinct checkpoints and the fixed student template")
+        # Validate the teacher's vocabulary but never render or decode with it.
+        tokenizers = tokenizers[:1]
+    for side, tokenizer in zip(("a", "b"), tokenizers):
         rows = []
         flags = fusion.get(f"template_kwargs_{side}", {})
         for record in records:
             message = dict(role="user", content=render_prompt_from_record(
                 MATH_PROMPT, {"question": record["question"]}))
             text = tokenizer.apply_chat_template([message], tokenize=False, add_generation_prompt=True, **flags)
+            if parameters and not text.rstrip().endswith("<think>"):
+                raise ValueError("Expected the student's native Thinking generation prompt")
             rows.append(tokenizer.encode(text, add_special_tokens=False))
         prompts.append(rows)
-    delta = {len(a) - len(b) for a, b in zip(*prompts, strict=True)}
+    delta = {0} if parameters else {len(a) - len(b) for a, b in zip(*prompts, strict=True)}
     if paths[0] == paths[1] and any(a == b for a, b in zip(*prompts, strict=True)):
         raise ValueError("The two modes rendered identical prompts")
     if min(delta) < 0 < max(delta):
@@ -73,13 +88,15 @@ def prepare_prompts(paths, records, engine, generation, fusion):
     width = max(max(map(len, rows)) for rows in prompts)
     if width + generation["max_response_length"] > engine["max_model_len"]:
         raise ValueError("Insufficient context for prompt plus the full generation budget")
-    print(f"family={family}, vocab={configs[0]['vocab_size']}, excluded={excluded}, prompt delta A-B={delta}, "
-          f"max prompt={width}, EOS={stops[0]}", flush=True)
+    description = ("fixed student Thinking template, tokenizer=A" if parameters
+                   else f"excluded={excluded}, prompt delta A-B={delta}")
+    print(f"family={family}, vocab={configs[0]['vocab_size']}, {description}, max prompt={width}, "
+          f"EOS={stops[0]}", flush=True)
     stop = stops[0]
     return tokenizers, prompts, stop if isinstance(stop, list) else [stop], min(delta) < 0, width, family, excluded
 
 
-def create_llm(paths, primary_is_b, width, options, seed, reference, family, excluded):
+def create_llm(paths, primary_is_b, width, options, seed, reference, family, excluded, *, sources=None):
     # Keep registry, worker, and engine together, with one process per device.
     # vLLM 0.19.1 hashes the same forward function identically for both
     # towers in its AOT disk cache. That can bake the primary attention
@@ -98,7 +115,11 @@ def create_llm(paths, primary_is_b, width, options, seed, reference, family, exc
         raise ValueError("Use private KV pages and FULL_DECODE_ONLY for paired generation")
     primary = int(primary_is_b) if reference is None else reference
     custom = {}
-    if reference is None:
+    if sources is not None:
+        from engine.parameter_fusion import register_sources
+        custom = dict(worker_cls="engine.parameter_fusion.ParameterWorker",
+                      load_format=register_sources(sources))
+    elif reference is None:
         name = "FusionOlmo3ForCausalLM" if family == "olmo3" else "FusionQwen3ForCausalLM"
         ModelRegistry.register_model(name, f"engine.fusion_qwen3:{name}")
         custom = dict(hf_overrides={"architectures": [name]},
@@ -111,7 +132,7 @@ def create_llm(paths, primary_is_b, width, options, seed, reference, family, exc
     options.setdefault("attention_config", {"backend": "FLASH_ATTN", "flash_attn_version": 2})
     engine = LLM(model=str(paths[primary]), dtype="bfloat16", generation_config="vllm",
                  async_scheduling=False, seed=seed, **options, **custom)
-    if reference is None:
+    if sources is None and reference is None:
         status, = engine.collective_rpc("fusion_status")
         print("Fusion backend", status, flush=True)
         if (status["enforce_eager"] or status["graph_mode"] != "FULL_DECODE_ONLY"
@@ -120,16 +141,20 @@ def create_llm(paths, primary_is_b, width, options, seed, reference, family, exc
     return engine
 
 
-def generate(config, inbox, records):
+def generate(config, inbox, records, sources=None):
     """Keep weights resident. The coordinator releases one coefficient at a time."""
-    actor, fusion = config["actor"], config["logits_fusion"]
+    actor = config["actor"]
+    fusion, parameters = fusion_options(config)
+    if parameters != (sources is not None):
+        raise ValueError("Unexpected parameter source state")
     evaluation, options = actor["evaluation"], actor["engine"]
     g = evaluation["generation"]
     paths = [Path(p) for p in (config["run"]["policy"]["model_name_or_path"], fusion["model_b"])]
     tokenizers, prompts, stop, primary_is_b, width, family, excluded = prepare_prompts(
-        paths, records, options, g, fusion)
-    reference = fusion.get("reference")
-    engine = create_llm(paths, primary_is_b, width, options, g["seed"], reference, family, excluded)
+        paths, records, options, g, fusion, parameters=parameters)
+    reference = 0 if parameters else fusion.get("reference")
+    engine = create_llm(paths, primary_is_b, width, options, g["seed"], reference, family, excluded,
+                        sources=sources)
     active = reference
     try:
         while (jobs := inbox.get()) is not None:
@@ -139,7 +164,14 @@ def generate(config, inbox, records):
                 raise ValueError("A generation phase must have exactly one coefficient")
             c = jobs[0][0]
             endpoint = int(c) if fusion.get("single_model_endpoints") and c in (0, 1) else reference
-            if active != endpoint:
+            if parameters:
+                if engine.llm_engine.has_unfinished_requests():
+                    raise RuntimeError("Cannot replace parameters with live requests")
+                started = time.monotonic()
+                status, = engine.collective_rpc("install_parameters", args=(c, sources))
+                print(f"GPU {os.environ['CUDA_VISIBLE_DEVICES']} installed lambda={c} "
+                      f"in {time.monotonic() - started:.2f}s {status}", flush=True)
+            elif active != endpoint:
                 if engine.llm_engine.has_unfinished_requests():
                     raise RuntimeError("Cannot switch models with live requests")
                 status, = engine.collective_rpc("select_endpoint", args=(endpoint,))
@@ -150,6 +182,8 @@ def generate(config, inbox, records):
                 print(f"GPU {os.environ['CUDA_VISIBLE_DEVICES']} switched {status}", flush=True)
             primary = int(primary_is_b) if active is None else active
             mode = "fusion" if active is None else ("A", "B")[active]
+            if parameters:
+                mode = "parameters"
             print(f"GPU {os.environ['CUDA_VISIBLE_DEVICES']} lambda={c} "
                   f"mode={mode} trajectories={len(jobs)}", flush=True)
             yield from decode_phase(engine, tokenizers[primary], prompts, primary, stop, jobs, evaluation, active)
@@ -212,11 +246,11 @@ def trajectory_path(root, job):
     return root / f"lambda_{c}" / f"q{i:03d}_r{j:02d}.json"
 
 
-def worker(config, inbox, records, events):
+def worker(config, inbox, records, events, sources=None):
     root = Path(config["run"]["output_dir"])
     evaluation = config["actor"]["evaluation"]
     print(f"replica GPU={os.environ['CUDA_VISIBLE_DEVICES']} pid={os.getpid()} loading, ETA pending", flush=True)
-    for job, output in generate(config, inbox, records):
+    for job, output in generate(config, inbox, records, sources):
         c, i, j = job
         trajectory = dict(responses=[output["response"]], response_ids=[output["token_ids"]],
                           response_truncated=[output["finish_reason"] == "length"])
@@ -349,7 +383,9 @@ def report(root, scores, total, history, started, first_result, pending):
 
 def run_fusion(config):
     evaluation = config["actor"]["evaluation"]
-    fusion = config["logits_fusion"]
+    fusion, parameters = fusion_options(config)
+    if parameters and ("reference" in fusion or config["actor"].get("lora")):
+        raise ValueError("Parameter sweeps use full model weights without reference or LoRA overrides")
     _, n, _ = evaluation_batch_limits(evaluation)
     aggregate = not evaluation.get("save_rollouts", True)
     if not aggregate and (evaluation["datasets"] != ["AMC23"] or config["run"].get("swanlab", {}).get("enabled")):
@@ -415,6 +451,11 @@ def run_fusion(config):
 
 
 def execute_sweep(config, groups, scores, records, n, root, devices, completed, tracking, aggregate):
+    fusion, parameters = fusion_options(config)
+    sources = None
+    if parameters:
+        from utils.parameter_sources import shared_sources
+        sources = shared_sources([config["run"]["policy"]["model_name_or_path"], fusion["model_b"]])
     ctx = mp.get_context("spawn")
     events, processes, inboxes = ctx.Queue(), [], []
     try:
@@ -422,7 +463,7 @@ def execute_sweep(config, groups, scores, records, n, root, devices, completed, 
             os.environ["CUDA_VISIBLE_DEVICES"] = device
             inbox = ctx.Queue()
             inboxes.append(inbox)
-            process = ctx.Process(target=worker, args=(config, inbox, records, events))
+            process = ctx.Process(target=worker, args=(config, inbox, records, events, sources))
             process.start()
             processes.append(process)
         os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(devices)

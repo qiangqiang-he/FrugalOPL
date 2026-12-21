@@ -1,0 +1,14 @@
+extends: _common.yaml
+run:
+  name: OLMo-3-7B_Parameter_Think_to_Instruct
+  output_dir: outputs/lambda_parameter_space/olmo3_7b
+  policy:
+    model_name_or_path: Olmo-3-7B-Think
+parameter_fusion:
+  model_b: Olmo-3-7B-Instruct
+actor:
+  engine:
+    disable_hybrid_kv_cache_manager: true
+    max_num_seqs: 8
+    compilation_config:
+      cudagraph_capture_sizes: [1, 2, 4, 6, 8]

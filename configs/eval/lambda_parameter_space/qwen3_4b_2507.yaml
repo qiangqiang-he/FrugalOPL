@@ -1,0 +1,8 @@
+extends: _common.yaml
+run:
+  name: Qwen3-4B-2507_Parameter_Thinking_to_Instruct
+  output_dir: outputs/lambda_parameter_space/qwen3_4b_2507
+  policy:
+    model_name_or_path: Qwen3-4B-Thinking-2507
+parameter_fusion:
+  model_b: Qwen3-4B-Instruct-2507
