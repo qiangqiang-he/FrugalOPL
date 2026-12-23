@@ -108,5 +108,6 @@ class ParameterWorker(Worker):
         if self._addresses != [p.data_ptr() for p in model.parameters()]:
             raise RuntimeError("Parameter addresses changed after graph capture")
         return dict(graph_mode=graph_mode, graph_count=graphs, enforce_eager=False,
+                    kv_groups=len(runner.kv_cache_config.kv_cache_groups),
                     tensors=len(self._parameter_views), checked_native=initial,
                     checked_endpoint=coefficient in (0, 1))

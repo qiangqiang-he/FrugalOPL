@@ -56,8 +56,18 @@ bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/qwen3_4b_m
 
 **第三组 · OLMo-3-7B**
 
+两种解码方式使用相同的模型、λ 网格、数据、温度、top-p 和 16K 回复预算。每次选一条命令，结果分别写到 `olmo3_7b_hybrid` 和 `olmo3_7b_ngram`。原目录 `olmo3_7b` 保留给旧配置，避免覆盖已有汇总或误续跑。
+
+常规解码，适合需要与原生采样器对照的实验。
+
 ```bash
 bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/olmo3_7b.yaml
+```
+
+重复片段较多的长回复可以用 [n-gram 推测解码](../configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml)。每次提出最多 7 个候选，双模型先得到融合 logits，vLLM 按目标分布验证候选并执行拒绝采样。单模型端点由对应模型验证。该模式不需要额外的草稿模型。它改变随机数消耗顺序，同一 seed 的回复可能不同。请在同一条曲线上固定解码方式，分别报告两种运行的结果。
+
+```bash
+bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml
 ```
 
 ### 参数空间
@@ -69,6 +79,8 @@ bash scripts/start_eval.sh --no-tmux configs/eval/lambda_parameter_space/qwen3_4
 ```
 
 **第二组 · OLMo-3-7B**
+
+单模型使用原生滑窗页回收与异步调度，最多并发 14 条。新目录为 `outputs/lambda_parameter_space/olmo3_7b_hybrid`。
 
 ```bash
 bash scripts/start_eval.sh --no-tmux configs/eval/lambda_parameter_space/olmo3_7b.yaml
@@ -98,8 +110,15 @@ $$
 ### 策略空间的双模型解码
 
 - 两侧分别用自己的模板计算位置并维护独立 KV。双模式组仅共享只读权重。每步用 FP32 计算 `zA + λ × (zB − zA)` 后采样一次，相同 token 进入两个模型。λ=0、1 分别只运行 A、B 的原生提示、前向及输出头。另一份权重继续驻留，模式切换时重新捕获 CUDA Graph。
-- **OLMo 的特殊 ID 例外**。这两份 tokenizer 在 ID 100266 至 100275 的工具标签和保留符上不一致。各自的提示保留原生编码。双模型采样时，只在两侧词表差异精确匹配这 10 个 ID 时才允许排除它们，其他不匹配立即报错。λ=0 和 1 保留对应单模型的原始分布。OLMo 保留原生滑动窗口注意力，关闭混合 KV 页回收，避免模板偏移使需要的页提前被释放。
-- 两组 Qwen3 每卡最多并发 24 条。OLMo 有 32 个 KV 头，双模型 BF16 KV 约 1 MiB/token，每卡最多并发 8 条。并发上限由 vLLM 根据可用 KV 页调度，极长回复可能触发重计算。出现显存压力时先降低 `max_num_seqs` 并同步缩小图捕获尺寸。保持 `enforce_eager: false` 和 `FULL_DECODE_ONLY`。
+- **OLMo 的特殊 ID 例外**。这两份 tokenizer 在 ID 100266 至 100275 的工具标签和保留符上不一致。各自的提示保留原生编码。双模型采样时，只在两侧词表差异精确匹配这 10 个 ID 时才允许排除它们，其他不匹配立即报错。λ=0 和 1 保留对应单模型的原始分布。
+- **OLMo 的混合 KV 缓存**。每个模型有 24 层滑动窗口和 8 层全注意力。调度器按较长提示的位置分配页。另一侧模板短 39 个 token，故滑窗页需保留 4,096 + 39 = 4,135 个位置。代码从实际提示计算最大偏移，按每个 KV 组自己的页表重映射另一侧的写入位置。注意力计算仍使用原生 4,096 窗口，完整注意力层保留全部历史。
+- 两组 Qwen3 每卡最多并发 24 条。OLMo 双模型用 6 路，常规解码异步调度，n-gram 使用同步调度。推测解码时，一条序列占 8 个验证位置，捕获尺寸为 8 到 48 的 8 的倍数。短匹配用周期片段补足，未匹配时用末 token 提议，所有位置仍需模型验证。保持 `enforce_eager: false` 和 `FULL_DECODE_ONLY`。
+
+### 长回复吞吐检查
+
+日志里每张卡每 512 个引擎步和每轮结束时输出一次统计。`tokens` 包括仍在生成的回复，`tok/s` 是从本轮开始计时的实际输出吞吐，`preemptions` 是累计抢占次数，`kv` 是当前页池占用。`ETA_at_length_cap` 按近期速度 `recent_tok/s` 和剩余回复都到上限的假设估算单卡本轮剩余时间。比较吞吐要读完整一轮的末行，包含最后几条长回复。SwanLab 仍只在 λ 完成后写正式指标。
+
+检查启动日志中的 `OLMo KV groups=4`、策略空间 `retained_windows` 里的 4135、参数空间的 4096，以及非零 `graph_count`。双卡诊断可设置 `actor.engine.disable_log_stats: false` 和 `actor.engine.cudagraph_metrics: true` 查看实际 `FULL` 重放计数。
 
 ## SwanLab 与本地结果
 
@@ -148,7 +167,7 @@ bash scripts/start_eval.sh --tmux "tests/configs/param_${pair}.yaml"
 
 ### 策略空间双卡验证
 
-以下为 H20 的测试设置。修改 `pair` 可以验证其他两组。
+以下为 H20 的测试设置。修改 `pair` 为 `olmo3_7b` 或 `olmo3_7b_ngram` 可验证两种 OLMo 策略解码。RTX PRO 5000 上将 FlashAttention 版本改为 2。检查长回复时，把测试上限改为 16384，保留 `rollouts_per_batch: 64`，在顶层加 `logits_fusion: {lambdas: [-2.0]}`，并使用新的输出目录。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1
@@ -173,6 +192,29 @@ bash scripts/start_eval.sh --tmux "tests/configs/dual_${pair}.yaml"
 启动日志中检查 `Fusion backend`、`separate_kv=True`、非零的 `graph_count`，以及 λ=0、1 的 `mode=A`、`mode=B`。每个 λ 的两个数据集各 32 条回复，全组共 1,344 条。短回复通常会被截断，不能将验证指标作为模型正式得分。
 
 ## 已验证的范围
+
+### OLMo 长回复与模式切换
+
+在 RTX PRO 5000 72 GB 上用 vLLM 0.19.1、FlashAttention 2、BF16 和 CUDA Graph 做压力测试。先用四卡跑策略空间原版、另四卡同时跑参数空间原版，随后分双卡验证改动。每次取 AMC23 和 LogicBench 各第一题，λ = −2，最大生成长度 16,384。按实际输出 token 总数除以卡数和最慢副本的解码时间计算每卡吞吐，含尾部等待，不含模型加载与编译。不同批量和解码方式会改变样本和完成顺序，不能据此推算整个网格的提速。
+
+| 方案 | 每卡回复数 | 每卡 token/s | 每卡抢占次数 |
+| --- | ---: | ---: | ---: |
+| 策略空间原版 | 8 | 78.9 | 10–13 |
+| 策略空间固定宽度 n-gram | 8 | 208.2 | 0 |
+| 参数空间原版 | 8 | 230.2 | 2 |
+| 参数空间混合 KV 与异步调度 | 14 | 301.9 | 0 |
+
+固定宽度 n-gram 的两张卡分别用了 345.5 和 629.6 秒，尾部差异显著。另一次可变宽度、并发 8 的试验达到每卡 352.8 token/s，但两卡共抢占 5 次，且只核实了图捕获。固定宽度版保留了实际 FULL 重放统计。若生成很少重复，推测解码的验证开销可能超过收益，建议使用常规解码对照。
+
+复测上述两条优化配置时，在本地 `tests/configs/` 新建以下两个测试 YAML，分别继承对应的正式配置。将 `actor.gpu_ids` 和 `CUDA_VISIBLE_DEVICES` 设为同一对空卡，在 `actor.evaluation` 下设置 `max_examples: 1`、`rollouts_per_batch: 64`、`generation.max_response_length: 16384`。策略空间 `olmo_full_p.yaml` 继承 `olmo3_7b_ngram.yaml`，设置 `logits_fusion.lambdas: [-2.0]`，每题采样 8 条。参数空间 `olmo_fast_w.yaml` 继承参数空间的 `olmo3_7b.yaml`，设置 `parameter_fusion.lambdas: [-2.0]`，每题采样 14 条。RTX 测试保留正式配置的 0.92 显存预算，覆盖 FlashAttention 版本为 2。各自设置 `run.swanlab.enabled: false` 和 `tests/outputs/` 下独立的 `run.output_dir`，分别登记任务和日志。
+
+```bash
+# 仅在对应卡空闲且已完成登记后，分别执行
+bash scripts/start_eval.sh --tmux tests/configs/olmo_full_p.yaml
+bash scripts/start_eval.sh --tmux tests/configs/olmo_fast_w.yaml
+```
+
+常规策略解码与 n-gram 解码分别用 4,608 和 1,024 的生成上限验证了 λ = −2、0、0.4、1，覆盖双模型、学生、再融合、教师四个阶段。两种解码均记录到四组 KV、4,135 的滑窗页保留长度及非零的 FULL 图重放。参数空间的滑窗保持 4,096。下文 32-token 结果记录的是早期配置的功能检查。
 
 ### 参数空间
 

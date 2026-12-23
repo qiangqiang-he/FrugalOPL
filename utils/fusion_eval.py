@@ -56,8 +56,6 @@ def prepare_prompts(paths, records, engine, generation, fusion, *, parameters=Fa
         cfg["dtype"] = cfg.pop("torch_dtype", cfg.get("dtype"))
     if configs[0] != configs[1] or family not in ("qwen3", "olmo3"):
         raise ValueError("Expected matching Qwen3 or OLMo3 architectures")
-    if not parameters and family == "olmo3" and not engine.get("disable_hybrid_kv_cache_manager"):
-        raise ValueError("Keep full page tables for shifted OLMo sliding attention")
     tokenizers = [AutoTokenizer.from_pretrained(p, local_files_only=True) for p in paths]
     excluded = check_vocab(*tokenizers, family, parameters or fusion.get("exclude_olmo_reserved", False))
     stops = [read_json(p / "generation_config.json")["eos_token_id"] for p in paths]
@@ -96,7 +94,8 @@ def prepare_prompts(paths, records, engine, generation, fusion, *, parameters=Fa
     return tokenizers, prompts, stop if isinstance(stop, list) else [stop], min(delta) < 0, width, family, excluded
 
 
-def create_llm(paths, primary_is_b, width, options, seed, reference, family, excluded, *, sources=None):
+def create_llm(paths, primary_is_b, width, options, seed, reference, family, excluded, *,
+               sources=None, max_prompt_shift=0):
     # Keep registry, worker, and engine together, with one process per device.
     # vLLM 0.19.1 hashes the same forward function identically for both
     # towers in its AOT disk cache. That can bake the primary attention
@@ -124,14 +123,23 @@ def create_llm(paths, primary_is_b, width, options, seed, reference, family, exc
         ModelRegistry.register_model(name, f"engine.fusion_qwen3:{name}")
         custom = dict(hf_overrides={"architectures": [name]},
                       worker_cls="engine.fusion_qwen3.FusionWorker",
-                      logits_processors=["engine.fusion_qwen3:FusionBatch"],
                       additional_config=dict(primary_is_b=primary_is_b, prompt_capacity=width,
+                                             max_prompt_shift=max_prompt_shift,
                                              share_weights=paths[0] == paths[1], excluded_ids=excluded,
                                              partner_path=str(paths[1 - primary])))
     options = dict(options)
+    options.setdefault("async_scheduling", False)
     options.setdefault("attention_config", {"backend": "FLASH_ATTN", "flash_attn_version": 2})
     engine = LLM(model=str(paths[primary]), dtype="bfloat16", generation_config="vllm",
-                 async_scheduling=False, seed=seed, **options, **custom)
+                 seed=seed, **options, **custom)
+    if family == "olmo3" and options.get("disable_hybrid_kv_cache_manager") is False:
+        scheduler = engine.llm_engine.engine_core.engine_core.scheduler
+        groups = scheduler.kv_cache_config.kv_cache_groups
+        if len(groups) <= 1:
+            raise RuntimeError("OLMo hybrid KV allocation requested but no separate page tables were created")
+        print(f"OLMo KV groups={len(groups)} retained_windows="
+              f"{[getattr(group.kv_cache_spec, 'sliding_window', None) for group in groups]} "
+              f"async_scheduling={scheduler.scheduler_config.async_scheduling}", flush=True)
     if sources is None and reference is None:
         status, = engine.collective_rpc("fusion_status")
         print("Fusion backend", status, flush=True)
@@ -153,8 +161,9 @@ def generate(config, inbox, records, sources=None):
     tokenizers, prompts, stop, primary_is_b, width, family, excluded = prepare_prompts(
         paths, records, options, g, fusion, parameters=parameters)
     reference = 0 if parameters else fusion.get("reference")
+    shift = 0 if parameters else max(abs(len(a) - len(b)) for a, b in zip(*prompts, strict=True))
     engine = create_llm(paths, primary_is_b, width, options, g["seed"], reference, family, excluded,
-                        sources=sources)
+                        sources=sources, max_prompt_shift=shift)
     active = reference
     try:
         while (jobs := inbox.get()) is not None:
@@ -201,7 +210,13 @@ def decode_phase(engine, tokenizer, prompts, primary, stop, jobs, evaluation, re
 
     g = evaluation["generation"]
     pending = {}
+    # V1 in-process requests keep counters even across preemption. Read them
+    # only at reporting boundaries, never synchronize the GPU to sample stats.
+    scheduler = engine.llm_engine.engine_core.engine_core.scheduler
+    requests = {}
+    done_tokens = done_preemptions = 0
     start = time.monotonic()
+    previous_elapsed = previous_tokens = 0
     cursor = 0
     steps = 0
     while cursor < len(jobs) or pending:
@@ -220,25 +235,47 @@ def decode_phase(engine, tokenizer, prompts, primary, stop, jobs, evaluation, re
                 # vLLM returns an internal UUID-suffixed key on submission,
                 # but RequestOutput carries the caller's external ID.
                 request_id = f"{coefficient}:{index}"
-                engine.llm_engine.add_request(request_id, engine._preprocess_cmpl_one(request), params)
+                internal = engine.llm_engine.add_request(request_id, engine._preprocess_cmpl_one(request), params)
+                requests[request_id] = scheduler.requests[internal]
                 pending[request_id] = coefficient, question, sample
             cursor += len(batch)
         results = engine.llm_engine.step()
         steps += 1
-        if steps % 512 == 0:
-            print(f"GPU {os.environ['CUDA_VISIBLE_DEVICES']} engine steps={steps} "
-                  f"rate={steps / (time.monotonic() - start):.2f}/s "
-                  f"finished={cursor-len(pending)}/{len(jobs)}", flush=True)
         for result in results:
             if not result.finished:
                 continue
             output, = result.outputs
             if output.finish_reason not in ("length", "stop") or not output.token_ids:
                 raise RuntimeError(f"Unexpected generation result {output.finish_reason}")
-            tokens = list(output.token_ids)
+            tokens = output.token_ids
+            req = requests.pop(result.request_id)
+            done_tokens += len(tokens)
+            done_preemptions += req.num_preemptions
+            # For aggregate-only evaluation length-capped replies always score
+            # zero. Never detokenize, parse or send their 16K token arrays.
+            if output.finish_reason == "length" and not evaluation.get("save_rollouts", True):
+                yield pending.pop(result.request_id), dict(truncated_length=len(tokens))
+                continue
+            tokens = list(tokens)
             response = tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
             yield pending.pop(result.request_id), dict(token_ids=tokens, response=response,
                                                         finish_reason=output.finish_reason)
+        if steps % 512 == 0 or (cursor == len(jobs) and not pending):
+            elapsed = time.monotonic() - start
+            generated = done_tokens + sum(r.num_output_tokens for r in requests.values())
+            preemptions = done_preemptions + sum(r.num_preemptions for r in requests.values())
+            # One remaining long sequence can run far below the full-batch rate.
+            recent = (generated - previous_tokens) / (elapsed - previous_elapsed)
+            previous_elapsed, previous_tokens = elapsed, generated
+            remaining_budget = ((len(jobs) - cursor + len(pending)) * g["max_response_length"]
+                                - (generated - done_tokens))
+            budget_eta = f"{remaining_budget / recent:.0f}s" if recent > 0 else "pending"
+            print(f"GPU {os.environ['CUDA_VISIBLE_DEVICES']} engine steps={steps} "
+                  f"rate={steps / elapsed:.2f}/s finished={cursor-len(pending)}/{len(jobs)} "
+                  f"tokens={generated} tok/s={generated / elapsed:.2f} elapsed={elapsed:.2f} "
+                  f"running={len(scheduler.running)} kv={scheduler.kv_cache_manager.usage:.1%} "
+                  f"preemptions={preemptions} recent_tok/s={recent:.2f} "
+                  f"ETA_at_length_cap={budget_eta}", flush=True)
 
 
 def trajectory_path(root, job):
@@ -252,6 +289,11 @@ def worker(config, inbox, records, events, sources=None):
     print(f"replica GPU={os.environ['CUDA_VISIBLE_DEVICES']} pid={os.getpid()} loading, ETA pending", flush=True)
     for job, output in generate(config, inbox, records, sources):
         c, i, j = job
+        if "truncated_length" in output:
+            events.put((job, dict(score=0., correct=False,
+                                  response_token_length=output["truncated_length"],
+                                  response_truncated=True)))
+            continue
         trajectory = dict(responses=[output["response"]], response_ids=[output["token_ids"]],
                           response_truncated=[output["finish_reason"] == "length"])
         graded, = build_question_results([records[i]], trajectory, rollouts_per_prompt=1,

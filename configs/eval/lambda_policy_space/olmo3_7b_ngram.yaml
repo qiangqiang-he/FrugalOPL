@@ -1,0 +1,16 @@
+extends: olmo3_7b.yaml
+run:
+  name: OLMo-3-7B_Think_to_Instruct_NGram
+  output_dir: outputs/lambda_policy_space/olmo3_7b_ngram
+actor:
+  engine:
+    # vLLM 0.19.1's CPU n-gram proposer uses synchronous scheduling.
+    async_scheduling: false
+    speculative_config:
+      method: ngram
+      num_speculative_tokens: 7
+      prompt_lookup_min: 2
+      prompt_lookup_max: 5
+    compilation_config:
+      # One verified decode position and seven proposals per sequence.
+      cudagraph_capture_sizes: [8, 16, 24, 32, 40, 48]

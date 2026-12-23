@@ -17,7 +17,9 @@ from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM
 from vllm.model_executor.models.olmo2 import Olmo2ForCausalLM
 from vllm.v1.attention.backends.flash_attn import FlashAttentionMetadata
-from vllm.v1.sample.logits_processor.interface import LogitsProcessor, MoveDirectionality
+from vllm.v1.kv_cache_interface import SlidingWindowSpec
+from vllm.v1.sample.logits_processor.interface import MoveDirectionality
+from vllm.v1.sample.logits_processor.state import BatchUpdateBuilder
 from vllm.v1.worker.gpu_worker import Worker
 
 
@@ -29,28 +31,20 @@ def fuse_logits(a, b, coefficients):
     return torch.where(weight == 1, b, torch.where(weight == 0, a, a + weight * (b - a)))
 
 
-class FusionBatch(LogitsProcessor):
-    """Use vLLM's batch-update protocol to follow swaps, preemption and EOS.
-
-    The model reads these persistent buffers before sampling. The processor
-    itself leaves the already combined logits untouched.
-    """
+class FusionBatch:
+    """Keep the partner prompts aligned across swaps, preemption and EOS."""
 
     def __init__(self, vllm_config, device, is_pin_memory):
         n = vllm_config.scheduler_config.max_num_seqs
         self.single = False
         self.width = vllm_config.additional_config["prompt_capacity"]
+        self.max_shift = vllm_config.additional_config.get("max_prompt_shift", self.width)
+        self.speculative = bool(getattr(vllm_config, "speculative_config", None))
         self.rows = [None] * n
         self.prompts = torch.zeros(n, self.width, dtype=torch.int32, device=device)
         self.lengths = torch.zeros(n, dtype=torch.int32, device=device)
         self.offsets = torch.zeros_like(self.lengths)
         self.coefficients = torch.zeros(n, dtype=torch.float32, device=device)
-
-    def is_argmax_invariant(self):
-        return False
-
-    def apply(self, logits):
-        return logits
 
     def update_state(self, batch_update):
         if self.single or batch_update is None:
@@ -62,6 +56,8 @@ class FusionBatch(LogitsProcessor):
             other, weight = extra["partner_prompt"], float(extra["coefficient"])
             if not math.isfinite(weight) or not 0 < len(other) <= len(prompt) <= self.width:
                 raise ValueError("Invalid fusion coefficient or prompt lengths")
+            if len(prompt) - len(other) > self.max_shift:
+                raise ValueError("Partner prompt exceeds the reserved KV shift")
             self.rows[i] = (other, len(prompt) - len(other), weight)
         for src, dst, direction in batch_update.moved:
             old = self.rows[dst] if direction == MoveDirectionality.SWAP else None
@@ -71,13 +67,15 @@ class FusionBatch(LogitsProcessor):
         if not count:
             return
         tokens, offsets, weights = zip(*self.rows[:count], strict=True)
+        if self.speculative and len(set(weights)) != 1:
+            raise ValueError("Draft validation requires a single coefficient per phase")
         # Copy only on batch changes. Never replace the tensors captured by CUDA.
         padded = [p + [0] * (self.width - len(p)) for p in tokens]
         for dst, values in ((self.prompts, padded), (self.offsets, offsets),
                             (self.lengths, list(map(len, tokens))), (self.coefficients, weights)):
             dst[:count].copy_(torch.tensor(values, dtype=dst.dtype, device="cpu"), non_blocking=True)
 
-    def partner_inputs(self, ids, positions, meta, block_size):
+    def partner_inputs(self, ids, positions, meta, block_size, *, groups=None):
         """Right-align queries, but store only real tokens in the partner KV.
 
         FlashAttention's bottom-right causal mask handles a longer Q than K
@@ -95,13 +93,69 @@ class FusionBatch(LogitsProcessor):
         # Padded graph rows have no live page. Do not index stale positions.
         valid = (meta.slot_mapping >= 0) & (relative >= 0)
         pos = torch.where(valid, pos, 0)
-        pages = meta.block_table[rows, pos // block_size].long()
-        slots = torch.where(valid, pages * block_size + pos % block_size, -1)
+        logical, offset = pos // block_size, pos % block_size
         lengths = (meta.seq_lens - self.offsets[:n]).clamp_min(0)
         # FA3's optional precomputed schedule was built for the other
         # sequence lengths. Let FA3 schedule from the partner lengths.
-        return partner_ids, pos, replace(meta, seq_lens=lengths, slot_mapping=slots,
-                                         scheduler_metadata=None)
+        def shifted(group):
+            pages = group.block_table[rows, logical].long()
+            slots = torch.where(valid, pages * block_size + offset, -1)
+            return replace(group, seq_lens=lengths, slot_mapping=slots,
+                           scheduler_metadata=None)
+
+        if groups is None:
+            return partner_ids, pos, shifted(meta)
+        # All layers in a vLLM attention group reference one metadata object.
+        # The positions are common but each group has a separate page table.
+        by_group = {}
+        for name, group in groups.items():
+            if not isinstance(group, FlashAttentionMetadata) or group.use_cascade:
+                raise RuntimeError("Fusion requires non-cascade FlashAttention")
+            key = id(group)
+            if key not in by_group:
+                by_group[key] = shifted(group)
+            groups[name] = by_group[key]
+        return partner_ids, pos, groups
+
+
+class FusionUpdates(BatchUpdateBuilder):
+    """Observe request reordering before sampling, including draft verification.
+
+    Fusion is part of the model's two output heads. No sampler-side logits
+    processor is needed or supported by vLLM during speculative decoding.
+    """
+    def __init__(self, batch):
+        super().__init__()
+        self.batch = batch
+
+    def get_and_reset(self, batch_size):
+        update = super().get_and_reset(batch_size)
+        self.batch.update_state(update)
+        return update
+
+
+def uniform_ngram_proposer(config):
+    """Keep one fixed verification width so decode batches can replay a graph."""
+    from vllm.v1.spec_decode.ngram_proposer import NgramProposer
+
+    class UniformNgram(NgramProposer):
+        def batch_propose(self, num_requests, valid_ngram_requests,
+                          num_tokens_no_spec, token_ids_cpu):
+            drafts = super().batch_propose(num_requests, valid_ngram_requests,
+                                           num_tokens_no_spec, token_ids_cpu)
+            for i in valid_ngram_requests:
+                size = int(num_tokens_no_spec[i])
+                width = min(self.k, self.max_model_len - size)
+                if size and len(drafts[i]) < width:
+                    # A short match often signals a periodic suffix. With no
+                    # match propose repetitions of the last token. These are
+                    # only guesses: vLLM verifies *every* position against the
+                    # fused target distribution, including temperature/top-p.
+                    pattern = drafts[i] or [int(token_ids_cpu[i, size - 1])]
+                    drafts[i] = (pattern * width)[:width]
+            return drafts
+
+    return UniformNgram(config)
 
 
 class FusionPair:
@@ -147,10 +201,11 @@ class FusionPair:
             meta = context.attn_metadata[self.partner_layers[0]]
             if not isinstance(meta, FlashAttentionMetadata) or meta.use_cascade:
                 raise RuntimeError("Fusion requires non-cascade FlashAttention")
-            other_ids, other_pos, other_meta = self.batch.partner_inputs(
-                input_ids, positions, meta, self.block_size
+            other_ids, other_pos, metadata = self.batch.partner_inputs(
+                input_ids, positions, meta, self.block_size,
+                groups={name: context.attn_metadata[name] for name in self.partner_layers},
             )
-            for name in self.partner_layers:
+            for name, other_meta in metadata.items():
                 context.attn_metadata[name] = other_meta
                 context.slot_mapping[name] = other_meta.slot_mapping
         second = self.partner(other_ids, other_pos)
@@ -165,7 +220,10 @@ class FusionPair:
         z1 = super().compute_logits(first.contiguous())
         z2 = self.partner.compute_logits(second.contiguous())
         a, b = (z2, z1) if self.primary_is_b else (z1, z2)
-        logits = fuse_logits(a, b, self.batch.coefficients[:a.shape[0]])
+        # In speculative mode each request has a variable number of validation
+        # rows. All rows in this drained phase share one coefficient.
+        count = 1 if self.batch.speculative else a.shape[0]
+        logits = fuse_logits(a, b, self.batch.coefficients[:count])
         if self.excluded_ids:
             # OLMo's tool tags and reserved tokens have conflicting meanings.
             # This path is never used by native single-model endpoints.
@@ -184,13 +242,36 @@ class FusionOlmo3ForCausalLM(FusionPair, Olmo2ForCausalLM):
 
 
 class FusionWorker(Worker):
+    def get_kv_cache_spec(self):
+        specs = super().get_kv_cache_spec()
+        if self.vllm_config.scheduler_config.disable_hybrid_kv_cache_manager:
+            return specs
+        # At primary position p, the partner needs keys starting at
+        # p - shift - (window - 1). Extend only the allocator's retention
+        # window. The actual FlashAttention mask and RoPE remain native.
+        shift = self.vllm_config.additional_config["max_prompt_shift"]
+        return {name: replace(spec, sliding_window=spec.sliding_window + shift)
+                if isinstance(spec, SlidingWindowSpec) else spec
+                for name, spec in specs.items()}
+
     def load_model(self, **kwargs):
         super().load_model(**kwargs)
         runner = self.model_runner
         model = runner.get_model()
         if not isinstance(model, FusionPair):
             raise RuntimeError("vLLM did not load the paired model")
-        model.batch, = (p for p in runner.input_batch.logitsprocs.all if isinstance(p, FusionBatch))
+        model.batch = FusionBatch(self.vllm_config, runner.device, runner.pin_memory)
+        if self.speculative_config is not None:
+            if self.speculative_config.method != "ngram":
+                raise ValueError("Paired fusion supports only n-gram speculation")
+            runner.drafter = uniform_ngram_proposer(self.vllm_config)
+
+    def initialize_from_config(self, kv_cache_config):
+        super().initialize_from_config(kv_cache_config)
+        # Hybrid KV initialization may replace the input batch. Attach to the
+        # final batch before the very first prompt is admitted.
+        runner = self.model_runner
+        runner.input_batch.batch_update_builder = FusionUpdates(runner.get_model().batch)
 
     @torch.inference_mode()
     def select_endpoint(self, endpoint):
@@ -221,6 +302,8 @@ class FusionWorker(Worker):
         if shared != model.shared:
             raise RuntimeError("Unexpected parameter sharing between the two models")
         return dict(graph_mode=cfg.cudagraph_mode.name, enforce_eager=runner.model_config.enforce_eager,
+                    kv_groups=len(runner.kv_cache_config.kv_cache_groups),
+                    max_prompt_shift=model.batch.max_shift,
                     shared_weights=shared,
                     layers_per_model=len(a), separate_kv=distinct, endpoint=model.endpoint,
                     graph_count=sum(x.cudagraph is not None for x in runner.model.concrete_cudagraph_entries.values()))
