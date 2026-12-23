@@ -1,6 +1,6 @@
 run:
   group: Qwen3.8_27B_OPTS_80K
-  swanlab: {enabled: true, project: OPTS, workspace: qhe, mode: online}
+  swanlab: {enabled: true, project: OPTS, workspace: Post_Training, public: false, mode: online}
   policy:
     model_name_or_path: ../models/Qwen3.8-27B
     dtype: bfloat16

@@ -3,7 +3,8 @@ run:
   swanlab:
     enabled: true
     project: OPTS
-    workspace: qhe
+    workspace: Post_Training
+    public: false
     mode: online
   policy:
     dtype: bfloat16

@@ -19,7 +19,8 @@
     "swanlab": {
       "enabled": true,
       "project": "FrugalOPL-Official",
-      "workspace": "qhe",
+      "workspace": "Post_Training",
+      "public": false,
       "mode": "online"
     },
     "redis": {

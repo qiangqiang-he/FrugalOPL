@@ -4,6 +4,8 @@ run:
   swanlab:
     enabled: true
     project: TRA_v2
+    workspace: Post_Training
+    public: false
 controller:
   max_steps: 100
   data:

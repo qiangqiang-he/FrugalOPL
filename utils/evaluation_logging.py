@@ -6,13 +6,13 @@ import json
 import os
 from pathlib import Path
 
-from utils.swanlab_privacy import init_public_run, public_metric_key
+from utils.swanlab_privacy import init_public_run, private_project_options, public_metric_key
 
 
 class EvaluationLogger:
     def __init__(self, config, output_dir: Path, policy):
         self.config, self.output_dir, self.policy = config, output_dir, policy
-        self.settings = config['run'].get('swanlab', {})
+        self.settings = private_project_options(config['run'].get('swanlab', {}))
         self.enabled = self.settings.get('enabled', False)
         self.run = None
         self.identity = None
@@ -26,11 +26,12 @@ class EvaluationLogger:
         import swanlab
         run_cfg = self.config['run']
         project = self.settings.get('project', 'TCDO')
-        workspace = self.settings.get('workspace', 'qhe')
+        workspace = self.settings['workspace']
         signature = hashlib.sha256(json.dumps(dict(config=self.config, policy=self.policy),
                                                sort_keys=True, default=str).encode()).hexdigest()
         identity_path = self.output_dir / 'swanlab_run.json'
-        options = dict(mode=mode, log_dir=str(self.output_dir / 'swanlab'), job_type='evaluation')
+        options = dict(mode=mode, public=self.settings['public'],
+                       log_dir=str(self.output_dir / 'swanlab'), job_type='evaluation')
         if mode == 'online':
             options.update(resume='never', parallel='none')
         if identity_path.exists():

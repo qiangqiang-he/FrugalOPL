@@ -25,7 +25,8 @@ run:
     enabled: true
     mode: online
     project: FrugalOPL-Official
-    workspace: qhe
+    workspace: Post_Training
+    public: false
   storage:
     output_root: /data/heqiangqiang/outputs/FrugalOPL
   redis:

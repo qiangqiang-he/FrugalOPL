@@ -262,9 +262,9 @@ def swanlab_run(config):
         return None
     try:
         import swanlab
-        init_public_run(swanlab, project=config["swanlab"]["project"], workspace=config["swanlab"]["workspace"],
-                     name=config["run_name"], config=config,
-                     logdir=str(Path(config["output"]) / "swanlog"), mode="cloud")
+        init_public_run(swanlab, project=config["swanlab"]["project"],
+                        name=config["run_name"], config=config,
+                        log_dir=str(Path(config["output"]) / "swanlog"), mode="online")
         return swanlab
     except Exception as exc:
         log(f"SwanLab unavailable ({type(exc).__name__}); durable local statistics remain enabled")

@@ -152,7 +152,7 @@ class CorrectSolutionStore:
 
 def run_correct_solution_collection(config, *, config_path=None):
     from utils.eval import _evaluation_worker, _worker_message_or_raise, _stop_workers, _WORKER_READY
-    from utils.swanlab_privacy import init_public_run
+    from utils.swanlab_privacy import init_public_run, private_project_options
     from utils import prompts
     from transformers import AutoTokenizer
 
@@ -202,12 +202,13 @@ def run_correct_solution_collection(config, *, config_path=None):
     cloud = None
     if config['run'].get('swanlab', {}).get('enabled'):
         import swanlab
-        settings = config['run']['swanlab']
+        settings = private_project_options(config['run']['swanlab'])
         identity_path = directory / 'swanlab_run.json'
         resume = {}
         if identity_path.exists():
             identity = json.loads(identity_path.read_text())
-            assert identity['project'] == settings['project'] and identity['workspace'] == settings.get('workspace')
+            if identity['project'] != settings['project'] or identity['workspace'] != settings['workspace']:
+                raise ValueError('Collection SwanLab destination changed on resume.')
             resume = dict(id=identity['run_id'], resume='must')
         cloud = init_public_run(swanlab, config=config, project=settings['project'], workspace=settings.get('workspace'),
                                 name=config['run']['name'], group=config['run']['group'], **resume)

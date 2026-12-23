@@ -24,4 +24,5 @@ raw_gib_per_gpu: 4
 swanlab:
   enabled: true
   project: FrugalOPL-Official
-  workspace: qhe
+  workspace: Post_Training
+  public: false

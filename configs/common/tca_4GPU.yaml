@@ -17,7 +17,8 @@ run:
   swanlab:
     enabled: true
     project: TCDO
-    workspace: qhe
+    workspace: Post_Training
+    public: false
     mode: online
   redis:
     url: redis://127.0.0.1:6379/0

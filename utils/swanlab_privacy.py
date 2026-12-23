@@ -12,6 +12,14 @@ import math
 import re
 
 
+SWANLAB_WORKSPACE = "Post_Training"
+
+
+def private_project_options(settings: Mapping) -> dict:
+    """Use the same destination for saved run identities and SDK calls."""
+    return dict(settings, workspace=SWANLAB_WORKSPACE, public=False)
+
+
 _FIELDS = {
     (): 'eval_interval save_ckpt_interval',
     ('run',): 'seed',
@@ -179,10 +187,13 @@ def _setting(settings, *keys):
 
 
 def init_public_run(swanlab, *, config: Mapping, **options):
-    """Configure privacy before SDK initialization, including its auto collectors."""
+    """Send only allowlisted metadata to a private team project."""
+    # Apply this last so even old YAML files cannot redirect new runs.
+    options = private_project_options(options)
     name = public_run_name(config, options.pop('name', 'training'))
     group = public_label(options.pop('group', None), 'experiments')
     settings = swanlab.Settings(
+        project={'workspace': SWANLAB_WORKSPACE, 'public': False},
         interactive=False,
         terminal={'proxy_type': 'none'},
         probe={'hardware': False, 'runtime': False, 'requirements': False,

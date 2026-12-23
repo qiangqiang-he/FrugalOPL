@@ -335,7 +335,7 @@ def _zero_adapter(path, model_path):
 
 def run_error_solution_collection(config, *, config_path=None):
     from utils.eval import _evaluation_worker, _worker_message_or_raise, _stop_workers, _WORKER_READY
-    from utils.swanlab_privacy import init_public_run
+    from utils.swanlab_privacy import init_public_run, private_project_options
     import string
     from utils import prompts
     cfg = dict(config['collection'])
@@ -418,7 +418,7 @@ def run_error_solution_collection(config, *, config_path=None):
     cloud = None
     if config['run'].get('swanlab',{}).get('enabled',False):
         import swanlab
-        settings = config['run']['swanlab']
+        settings = private_project_options(config['run']['swanlab'])
         identity_path = directory / 'swanlab_run.json'
         resume = {}
         if identity_path.exists():

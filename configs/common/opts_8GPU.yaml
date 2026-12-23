@@ -7,8 +7,8 @@ run:
   swanlab:
     enabled: true
     project: OPTS
-    workspace: qhe
-    public: true
+    workspace: Post_Training
+    public: false
     mode: online
   policy:
     lora:

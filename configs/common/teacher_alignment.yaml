@@ -15,8 +15,8 @@ run:
   swanlab:
     enabled: true
     project: TCPO
-    workspace: qhe
-    public: true
+    workspace: Post_Training
+    public: false
     mode: online
   redis:
     url: redis://127.0.0.1:6379/0

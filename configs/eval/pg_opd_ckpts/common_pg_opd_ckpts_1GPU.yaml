@@ -16,7 +16,8 @@ run:
   swanlab:
     enabled: true
     project: FrugalOPL-Official
-    workspace: qhe
+    workspace: Post_Training
+    public: false
     mode: online
   redis:
     url: redis://localhost:6379/0
