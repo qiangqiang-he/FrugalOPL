@@ -1,8 +1,8 @@
 # OPTS 八卡评测与训练清单
 
-**编号 01、02、05 的评测均已完成。**
+**编号 01、02、04 的评测均已完成。**
 
-在仓库根目录逐组运行，01–10 使用 8 张 H800 做评测，11 使用 8 张卡训练。所有命令均在前台执行。将 `../models` 换成实际模型目录。
+在仓库根目录逐组运行，01–09 使用 8 张 H800 做评测，10 使用 8 张卡训练。所有命令均在前台执行。将 `../models` 换成实际模型目录。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
@@ -10,13 +10,13 @@ export FRUGALOPL_SWANLAB_ENV_FILE="$HOME/.config/frugalopl/swanlab.env"
 unset FRUGALOPL_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
 ```
 
-**01–10 共同采样设置**　每题采样 16 次，每个副本每批最多 64 条回复，统计 Avg@16 和 Pass@16。这 10 组评测使用 `temperature=0.6`、`top_p=0.95`、`top_k=-1`（关闭）和 `seed=42`。
+**01–09 共同采样设置**　每题采样 16 次，每个副本每批最多 64 条回复，统计 Avg@16 和 Pass@16。统一使用 `temperature=0.6`、`top_p=0.95`、`top_k=-1`（关闭）和 `seed=42`。
 
-**01–10 共同推理设置**　BF16，`gpu_memory_utilization=0.92`，`max_num_batched_tokens=4096`，`enforce_eager=false`，CUDA Graph 使用 `FULL_DECODE_ONLY`。
+**01–09 共同推理设置**　BF16，`gpu_memory_utilization=0.92`，`max_num_batched_tokens=4096`，`enforce_eager=false`，CUDA Graph 使用 `FULL_DECODE_ONLY`。
 
-**01–06**　在 AMC23 和 LogicBench 上扫描 λ，从 −2 到 2，步长 0.2，共 21 个取值。每个 λ 评测 290 题、4,640 条回复。8 个 TP=1 副本，`max_response_length=16384`（16K），`max_model_len=18432`。03 和 04 任选一种解码方式。
+**01–05**　在 AMC23 和 LogicBench 上扫描 λ，从 −2 到 2，步长 0.2，共 21 个取值。每个 λ 评测 290 题、4,640 条回复。8 个 TP=1 副本，`max_response_length=16384`（16K），`max_model_len=18432`。
 
-**07–10**　在 OPTS-Test 全部 10 个数据集上对比四个思考档位，每档评测 1,578 题、25,248 条回复。4 个 TP=2 副本，每个副本最多并发 32 条，`max_response_length=81920`（80K），`max_model_len=90112`。
+**06–09**　在 OPTS-Test 全部 10 个数据集上对比四个思考档位，每档评测 1,578 题、25,248 条回复。4 个 TP=2 副本，每个副本最多并发 32 条，`max_response_length=81920`（80K），`max_model_len=90112`。
 
 01. **已完成**　**[Qwen3-4B 2507 · 策略空间](../configs/eval/lambda_policy_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的 logits，每卡并发 24 条。
 
@@ -32,63 +32,56 @@ unset FRUGALOPL_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/qwen3_4b_modes.yaml
     ```
 
-03. **[OLMo-3-7B · 策略空间](../configs/eval/lambda_policy_space/olmo3_7b.yaml)**　融合 `Olmo-3-7B-Think` 和 `Olmo-3-7B-Instruct` 的 logits，使用常规解码和异步调度，每卡并发 6 条。
-
-    ```bash
-    export FUSION_MODEL_ROOT="$(realpath ../models)"
-    bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/olmo3_7b.yaml
-    ```
-
-04. **[OLMo-3-7B · 策略空间（可选）](../configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml)**　沿用 03 的模型，改用 n-gram 推测解码和同步调度。匹配长度为 2–5 个 token，每步最多提议 7 个 token，每卡并发 6 条。
+03. **[OLMo-3-7B · 策略空间](../configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml)**　融合 `Olmo-3-7B-Think` 和 `Olmo-3-7B-Instruct` 的 logits，使用固定宽度 n-gram 推测解码和同步调度，每卡并发 6 条。匹配 2–5 个 token，每步最多提议 7 个 token。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml
     ```
 
-05. **已完成**　**[Qwen3-4B 2507 · 参数空间](../configs/eval/lambda_parameter_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的权重，固定 Thinking 模板，每卡并发 24 条。
+04. **已完成**　**[Qwen3-4B 2507 · 参数空间](../configs/eval/lambda_parameter_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的权重，固定 Thinking 模板，每卡并发 24 条。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_parameter_space/qwen3_4b_2507.yaml
     ```
 
-06. **[OLMo-3-7B · 参数空间](../configs/eval/lambda_parameter_space/olmo3_7b.yaml)**　融合 `Olmo-3-7B-Think` 和 `Olmo-3-7B-Instruct` 的权重，固定 Think 模板，每卡并发 14 条。
+05. **[OLMo-3-7B · 参数空间](../configs/eval/lambda_parameter_space/olmo3_7b.yaml)**　融合 `Olmo-3-7B-Think` 和 `Olmo-3-7B-Instruct` 的权重，固定 Think 模板，每卡并发 14 条。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_parameter_space/olmo3_7b.yaml
     ```
 
-07. **[Qwen3.8-27B · 关闭思考](../configs/eval/qwen38_27b_opts/off.yaml)**　`enable_thinking=false`，不传 `reasoning_effort`。
+06. **[Qwen3.8-27B · 关闭思考](../configs/eval/qwen38_27b_opts/off.yaml)**　`enable_thinking=false`，不传 `reasoning_effort`。
 
     ```bash
     FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)" \
       bash scripts/eval_qwen38_off.sh
     ```
 
-08. **[Qwen3.8-27B · 低档思考](../configs/eval/qwen38_27b_opts/low.yaml)**　`enable_thinking=true`，`reasoning_effort=low`。
+07. **[Qwen3.8-27B · 低档思考](../configs/eval/qwen38_27b_opts/low.yaml)**　`enable_thinking=true`，`reasoning_effort=low`。
 
     ```bash
     FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)" \
       bash scripts/eval_qwen38_low.sh
     ```
 
-09. **[Qwen3.8-27B · 中档思考](../configs/eval/qwen38_27b_opts/medium.yaml)**　`enable_thinking=true`，`reasoning_effort=medium`。
+08. **[Qwen3.8-27B · 中档思考](../configs/eval/qwen38_27b_opts/medium.yaml)**　`enable_thinking=true`，`reasoning_effort=medium`。
 
     ```bash
     FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)" \
       bash scripts/eval_qwen38_medium.sh
     ```
 
-10. **[Qwen3.8-27B · 最高档思考](../configs/eval/qwen38_27b_opts/xhigh.yaml)**　`enable_thinking=true`，`reasoning_effort=xhigh`。
+09. **[Qwen3.8-27B · 最高档思考](../configs/eval/qwen38_27b_opts/xhigh.yaml)**　`enable_thinking=true`，`reasoning_effort=xhigh`。
 
     ```bash
     FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)" \
       bash scripts/eval_qwen38_xhigh.sh
     ```
 
-11. **[Qwen3.8-27B · OPTS 最高档思考训练，双批次流水线](../configs/training/26_qwen3_8_27b_xhigh_privileged_teacher_g5_aime24_tp2_async_8GPU.yaml)**
+10. **[Qwen3.8-27B · OPTS 最高档思考训练，双批次流水线](../configs/training/26_qwen3_8_27b_xhigh_privileged_teacher_g5_aime24_tp2_async_8GPU.yaml)**
 
     学生和教师均使用 `xhigh`。学生只见题目，训练文本层的 LoRA（rank 64、alpha 128）。教师复用 Learner 上冻结的同一基座，额外读取 `solution`。OPTS 的 `G=5`，`τ=50`，实验组为 `Open_Weight`。
 
