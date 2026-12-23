@@ -1194,6 +1194,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     config_path = Path(args.config).expanduser().resolve()
     config = load_evaluation_config(config_path)
+    if config.get("actor", {}).get("evaluation", {}).get("backend") == "long_context":
+        from utils.long_context_eval import run_long_context
+        run_long_context(config)
+        return
     if (config.get("logits_fusion", {}).get("enabled", False)
             or config.get("parameter_fusion", {}).get("enabled", False)):
         from utils.fusion_eval import run_fusion

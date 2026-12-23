@@ -240,3 +240,92 @@ bash scripts/start_eval.sh --tmux tests/configs/olmo_fast_w.yaml
 | OLMo 3 | +39 | 354 | 27.22 GiB |
 
 CPU 模拟已验证八个副本的任务分配与逐 λ 汇总顺序。H800 八卡的实际吞吐、16K 长回复的显存峰值及 SwanLab 云端写入仍需在正式环境验证。
+
+## Qwen3.8-27B 四档思考评测
+
+每个脚本独立评测一个档位，使用全部 8 张 H800，分为 `[0,1]`、`[2,3]`、`[4,5]`、`[6,7]` 四个 TP=2 副本。同一台八卡机上按顺序运行四个脚本。这里直接评测原始 BF16 模型，不扫 λ，不加载 LoRA。
+
+[公共配置](../configs/eval/qwen38_27b_opts/_common.yaml)固定最大生成长度 80K（81,920 token），包含思考和最终答案，提示另留 8,192 token，总上下文 90,112。启动时逐题检查原生聊天模板和长度，输入只取题干。四档均使用 `MATH_PROMPT`、temperature 0.6、top_p 0.95、top_k −1 和相同的逐题采样种子。使用模型自带的 EOS 列表。达到上限的回复按截断计，得分为零。
+
+| 档位 | 原生模板参数 | 八卡配置 |
+| --- | --- | --- |
+| 关闭思考 | `enable_thinking=false`，不传 `reasoning_effort` | [off.yaml](../configs/eval/qwen38_27b_opts/off.yaml) |
+| 低 | `enable_thinking=true`，`reasoning_effort=low` | [low.yaml](../configs/eval/qwen38_27b_opts/low.yaml) |
+| 中 | `enable_thinking=true`，`reasoning_effort=medium` | [medium.yaml](../configs/eval/qwen38_27b_opts/medium.yaml) |
+| 最高 | `enable_thinking=true`，`reasoning_effort=xhigh` | [xhigh.yaml](../configs/eval/qwen38_27b_opts/xhigh.yaml) |
+
+模型原生模板不接受 `high`。中档直接以打开的 `<think>` 开始，不插入低档或最高档的系统指令。关闭思考时，模板在生成前已闭合空的思考段。
+
+### H800 八卡正式运行
+
+从仓库根目录运行。准备已有的 `data/OPTS_test.json`、Qwen3.8-27B 模型目录和 SwanLab 凭据。建议优先使用机器已有的本地权重目录。在运行环境中加载 `SWANLAB_API_KEY`，或将 `FRUGALOPL_SWANLAB_ENV_FILE` 指向仓库外的凭据文件。请先按集群要求分配和登记八张卡。本节使用 vLLM 0.19.1 和 Transformers 5.9.0。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+export FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)"
+unset FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
+```
+
+按实际位置修改上面的模型路径。以下四个脚本都通过 `bash scripts/start_eval.sh --no-tmux` 在前台执行。每条命令占用整台八卡机。
+
+```bash
+bash scripts/eval_qwen38_off.sh
+bash scripts/eval_qwen38_low.sh
+bash scripts/eval_qwen38_medium.sh
+bash scripts/eval_qwen38_xhigh.sh
+```
+
+例如，第四条等价于 `bash scripts/start_eval.sh --no-tmux configs/eval/qwen38_27b_opts/xhigh.yaml`。核对日志中四组不同的 `Ready GPUs`、`TP=2`、`enforce_eager=False`、`graph=FULL_DECODE_ONLY`、`context=90112`、`max_tokens=81920` 和当前档位。每个副本最多保留 64 条待处理及运行中的回复，vLLM 同时调度最多 32 条。副本完成回复即可从共享队列补入下一条，不必等同批最长的回复结束。32 是调度上限，完整 80K 回复的并发能力取决于实际 KV 容量。
+
+### 数据与结果
+
+按以下 10 个键和题数检查数据文件。每档 1,578 道题，每题独立采样 16 次，每档 25,248 条回复，四档共 100,992 条。
+
+| 数据集 | 题数 | 数据集 | 题数 |
+| --- | ---: | --- | ---: |
+| AMC23 | 40 | AIME24 | 30 |
+| AIME26 | 30 | HMMT_Feb2025 | 30 |
+| LogicBench | 250 | LogiQA2.0_test | 250 |
+| SciBench | 250 | GPQA_Diamond | 198 |
+| MuSR | 250 | ART_test | 250 |
+
+每档写入独立的 `outputs/qwen38_27b_opts/<档位>_80k_avg16/`。本地 `scores.jsonl` 逐条追加采样编号、长度、截断标记和得分，不保留回复正文。中断后原命令重跑会校验配置、数据及原生提示，跳过已记录的回复。更换模型、数据或参数时使用新的输出目录。完成后查看 `summary.json` 的分数据集和全体指标，以及 SwanLab 的 `qhe/OPTS` 项目、`Qwen3.8_27B_OPTS_80K` 分组。每个数据集记录 Avg@16、Pass@16、平均长度、截断率和样本数。
+
+日志中的 `ETA_by_replies` 用本次完成的回复数估算剩余时间，少数超长回复可能使它偏短。每个副本每 512 个引擎步报告累计生成量和近期吞吐 `recent_tok/s`，包括尚未结束的回复。共享队列耗尽后，`ETA_at_length_cap` 以该副本剩余的回复全部达到上限为假设，按近期吞吐估算时间。两种估算都不包含未来的初始化开销。
+
+### RTX PRO 5000 双卡验证
+
+仅在选定两张空卡并完成登记后运行。以下示例假设卡 0、1 空闲，已设置 `FRUGALOPL_MODEL_PATH`、`GPU_OWNER`、`GPU_TASK`、`GPU_HOURS`、`GPU_KIND`。更换卡号时同时修改 `CUDA_VISIBLE_DEVICES` 和 `actor.gpu_ids`。双卡用 tmux 托管，测试 YAML 只在本地生成。通过 `extends` 合并四档，每个数据集取第一题，每档生成一条，四档共用一次权重加载。最大生成长度覆盖为 32K（32,768 token），保留批次上限 64。这个测试不会写入正式 SwanLab 实验。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0,1
+mkdir -p tests/configs tests/outputs/.logs
+export GPU_LOG="$PWD/tests/outputs/.logs/q38_tp2_32k-$(date +%Y%m%d%H%M%S).log"
+cat > tests/configs/q38_tp2_32k.yaml <<'YAML'
+extends:
+  - ../../configs/eval/qwen38_27b_opts/off.yaml
+  - ../../configs/eval/qwen38_27b_opts/low.yaml
+  - ../../configs/eval/qwen38_27b_opts/medium.yaml
+  - ../../configs/eval/qwen38_27b_opts/xhigh.yaml
+run:
+  name: Q38_TP2_32K_smoke
+  output_dir: tests/outputs/q38_tp2_32k
+  swanlab: {enabled: false}
+actor:
+  gpu_ids: [0, 1]
+  engine:
+    max_model_len: 40960
+    disable_custom_all_reduce: true
+    cudagraph_metrics: true
+  evaluation:
+    max_examples: 1
+    rollouts_per_prompt: 1
+    rollouts_per_batch: 64
+    generation: {max_response_length: 32768}
+YAML
+bash scripts/start_eval.sh --tmux tests/configs/q38_tp2_32k.yaml
+```
+
+在 RTX PRO 5000 72 GB 双卡上，原生模板对 1,578 道题的四档编码逐题互异。四档最长提示分别为 2,791、2,819、2,789、2,831 token。抽测的 40 条回复全部自然停止，共 111,001 token，生成阶段用时 845.7 秒，含最后几条长回复的等待时间。SciBench 第一题的四档回复分别为 7,714、19,229、15,924、29,235 token。后端记录到 TP=2、FlashAttention 2 和实际的 FULL 图重放。此处只验证了双卡 32K 执行路径，八卡 H800 的 80K 吞吐和峰值显存仍需正式运行时测量。
+
+另用 AMC23 第一题每档采样 16 次，核对了完整的 64 条请求和各档 Avg@16、Pass@16 汇总。生成 26,299 token，耗时 60.2 秒，零截断。两次测试均正常退出。Python 在退出时报告清理共享内存和信号量，复查两张卡均无 GPU 进程，显存占用为 0 MiB。抽样结果只用于检查执行和计分流程。

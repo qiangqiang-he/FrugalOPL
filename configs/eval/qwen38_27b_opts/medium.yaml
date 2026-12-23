@@ -1,0 +1,8 @@
+extends: _common.yaml
+run:
+  name: Qwen3.8-27B_medium_OPTS_80K_Avg16_TP2
+  output_dir: outputs/qwen38_27b_opts/medium_80k_avg16
+actor:
+  evaluation:
+    profiles:
+      medium: {enable_thinking: true, reasoning_effort: medium}

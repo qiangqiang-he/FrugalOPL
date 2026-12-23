@@ -1,0 +1,46 @@
+run:
+  group: Qwen3.8_27B_OPTS_80K
+  swanlab: {enabled: true, project: OPTS, workspace: qhe, mode: online}
+  policy:
+    model_name_or_path: ../models/Qwen3.8-27B
+    dtype: bfloat16
+actor:
+  gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
+  engine:
+    tensor_parallel_size: 2
+    enforce_eager: false
+    language_model_only: true
+    max_model_len: 90112
+    gpu_memory_utilization: 0.92
+    max_num_seqs: 32
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    enable_prefix_caching: true
+    model_loader_extra_config: {enable_multithread_load: true, num_threads: 6}
+    compilation_config:
+      cudagraph_mode: FULL_DECODE_ONLY
+      cudagraph_capture_sizes: [1, 2, 4, 8, 12, 16, 20, 24, 28, 32]
+  evaluation:
+    backend: long_context
+    dataset_path: data/OPTS_test.json
+    datasets: [AMC23, AIME24, AIME26, HMMT_Feb2025, LogicBench, LogiQA2.0_test, SciBench, GPQA_Diamond, MuSR, ART_test]
+    dataset_sizes:
+      AMC23: 40
+      AIME24: 30
+      AIME26: 30
+      HMMT_Feb2025: 30
+      LogicBench: 250
+      LogiQA2.0_test: 250
+      SciBench: 250
+      GPQA_Diamond: 198
+      MuSR: 250
+      ART_test: 250
+    max_examples: null
+    rollouts_per_prompt: 16
+    rollouts_per_batch: 64
+    generation:
+      max_response_length: 81920
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      seed: 42

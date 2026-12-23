@@ -1,0 +1,8 @@
+extends: _common.yaml
+run:
+  name: Qwen3.8-27B_xhigh_OPTS_80K_Avg16_TP2
+  output_dir: outputs/qwen38_27b_opts/xhigh_80k_avg16
+actor:
+  evaluation:
+    profiles:
+      xhigh: {enable_thinking: true, reasoning_effort: xhigh}
