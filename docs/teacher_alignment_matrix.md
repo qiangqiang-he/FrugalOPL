@@ -2,7 +2,7 @@
 
 三种算法正式命名为 **FKL**、**Clip-OPSD** 和 **Teacher reverse align（TRA）**。新配置、插件、训练状态和 SwanLab 指标使用这些名称；旧 TCA 入口继续兼容已有运行和检查点。
 
-所有新实验记录到公开项目 [qhe/TCPO](https://swanlab.cn/@qhe/TCPO)。`run.group` 使用模型名；`run.name` 包含算法、模型、thinking 模式、训练步数和 GPU 数。
+所有新实验记录到私有项目 [Post_Training/TCPO](https://swanlab.cn/@Post_Training/TCPO)。`run.group` 使用模型名；`run.name` 包含算法、模型、thinking 模式、训练步数和 GPU 数。
 
 [基础实验及 TRA 特权对照启动命令、SwanLab 隐私边界及 TRA 指数参数](teacher_alignment_launch_commands.md)。当前优先级与连续实验编号见 [实验优先级与启动清单](实验优先级与启动清单.md)。
 

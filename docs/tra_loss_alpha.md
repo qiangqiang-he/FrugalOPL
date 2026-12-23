@@ -15,7 +15,7 @@ algorithm:
   tra_ratio_power: 0.1
 ```
 
-SwanLab 公开配置记录 alpha；每步记录原始 `tra_raw_loss`、缩放后的 `tra_loss`、`tra_loss_alpha` 和 `tra_ratio_power`。所有损失指标按原有有效回复 token 归约。检查点保存 alpha，恢复时核对一致；此前未保存 alpha 的检查点按 alpha=1 兼容恢复。
+SwanLab 的完整配置包含 alpha。每步记录原始 `tra_raw_loss`、缩放后的 `tra_loss`、`tra_loss_alpha` 和 `tra_ratio_power`。所有损失指标按原有有效回复 token 归约。检查点保存 alpha，恢复时核对一致；此前未保存 alpha 的检查点按 alpha=1 兼容恢复。
 
 三份新配置均为八卡、No thinking、同题 solution one-shot、100 次优化更新、全局 batch 32 题 × 每题 8 回复。沿用 Student top-512、支持集阈值 0.01、冻结基座 Teacher、学习率 5e-6，以及 LoRA r=64／alpha=128。训练生成上限 8192，温度 1.0、top-p 1.0；评测上限 32768，温度 0.6、top-p 0.95，初始及每 10 步依次在 AMC23、AIME24 上做 Avg@16 评测并保存 LoRA。
 

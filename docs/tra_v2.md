@@ -432,7 +432,7 @@ OLMo评估复用训练中的[olmo3_native_yarn.yaml](../configs/common/olmo3_nat
 
 截断回复一律判错。正确率和截断率取值为0到1。数据集键为amc23、aime24、aime25、aime26、hmmt_feb2025、math500、scibench、logiqa2。
 
-默认上传到SwanLab项目TRA_v2、分组Checkpoint_Evaluation；项目、workspace、group可在run配置中指定。只上传公开参数和标量指标，逐题题目、答案与生成文本保存在执行机器上。启用在线记录时，启动前必须加载仓库外的私有凭据文件。
+默认上传到 SwanLab 私有项目 `Post_Training/TRA_v2`，分组为 `Checkpoint_Evaluation`。项目和分组可在 `run` 配置中指定。逐题结果文件保存在执行机器上，完整配置、指标和终端日志会上传，包括其中的题目、答案或生成文本。启用在线记录时，启动前必须加载仓库外的私有凭据文件。
 
 输出目录包含summary.json、details.json、逐批rollouts，以及swanlab_run.json和swanlab_metrics.json。summary同时标明base或lora模式；LoRA结果包含adapter指纹。SwanLab上报失败会使任务报错，已生成的本地结果仍然保存。
 

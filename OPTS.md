@@ -23,6 +23,10 @@ redis-cli -p 6379 ping
 模型默认从每组列出的本地目录读取，也可通过 `FRUGALOPL_MODEL_PATH` 指定。
 需要指定 Python 时，设置 `FRUGALOPL_PYTHON`。
 
+启用在线记录后，新实验会向私有项目 `Post_Training/OPTS` 上传完整配置、终端输出、异常堆栈、系统与硬件信息、Git 信息、依赖环境和运行指标。配置、命令行和日志中的路径、主机名与提示词会原样记录。请只通过仓库外的环境文件提供凭据，避免在配置、命令行或日志中写入密钥。
+
+续跑沿用原实验 ID。SwanLab 0.10.1 对已有实验会限制部分采集功能，包括硬件监控。完整的进程输出可在启动脚本打印的 `Log` 路径查看。
+
 ## 实验列表
 
 编号按新增顺序递增，后续从 `18` 开始；已分配编号不重排、不复用。
@@ -38,7 +42,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_01_Qwen3-1.7B_thinking_G20_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_01_Qwen3-1.7B_thinking_G20_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -54,7 +58,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_02_Qwen3-4B_thinking_G20_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_02_Qwen3-4B_thinking_G20_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -70,7 +74,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_03_Qwen3-8B_thinking_G20_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_03_Qwen3-8B_thinking_G20_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -86,7 +90,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **OLMo3**；运行名：`opts_04_Olmo-3-7B-Think_G20_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **OLMo3**；运行名：`opts_04_Olmo-3-7B-Think_G20_tau50_100steps_8GPU`。
 
   位置编码：使用模型原生 **YaRN ×8 / 64K** 设置，详见下文。
 
@@ -104,7 +108,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_05_Qwen3-4B-Thinking-2507_thinking_G10_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_05_Qwen3-4B-Thinking-2507_thinking_G10_tau50_100steps_8GPU`。
 
   位置编码：保留 Thinking-2507 [官方配置](https://huggingface.co/Qwen/Qwen3-4B-Thinking-2507/blob/main/config.json)中的 **262144** 上下文及 RoPE 设置，无需额外 YaRN 扩展。
 
@@ -122,7 +126,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_06_Qwen3-4B_thinking_G10_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_06_Qwen3-4B_thinking_G10_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -138,7 +142,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **OLMo3**；运行名：`opts_07_Olmo-3-7B-Think_G10_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **OLMo3**；运行名：`opts_07_Olmo-3-7B-Think_G10_tau50_100steps_8GPU`。
 
   位置编码：沿用模型原生 **YaRN ×8 / 64K** 设置。
 
@@ -156,7 +160,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_08_Qwen3-1.7B_thinking_G10_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_08_Qwen3-1.7B_thinking_G10_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -172,7 +176,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_09_Qwen3-8B_thinking_G10_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_09_Qwen3-8B_thinking_G10_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -190,7 +194,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens（32K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3**；运行名：`opts_10_Qwen3-4B-Thinking-2507_instruct_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3**；运行名：`opts_10_Qwen3-4B-Thinking-2507_instruct_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -210,7 +214,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **32768 tokens（32K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **OLMo3**；运行名：`opts_11_Olmo-3-7B-Think_instruct_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **OLMo3**；运行名：`opts_11_Olmo-3-7B-Think_instruct_teacher_G5_tau50_100steps_8GPU`。
 
   教师与学生均保留 OLMo3 原生 YaRN，采用 full-attention 层 YaRN、sliding-attention 层普通 RoPE 的一致语义。
 
@@ -230,7 +234,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_12_Qwen3.5-2B_privileged_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_12_Qwen3.5-2B_privileged_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -248,7 +252,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_13_Qwen3.5-4B_privileged_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_13_Qwen3.5-4B_privileged_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -266,7 +270,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_14_Qwen3.5-9B_privileged_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_14_Qwen3.5-9B_privileged_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -284,7 +288,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_15_Qwen3.5-2B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_15_Qwen3.5-2B_nothinking_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -302,7 +306,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_16_Qwen3.5-4B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_16_Qwen3.5-4B_nothinking_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -320,7 +324,7 @@ redis-cli -p 6379 ping
 
   评估：step **0、10、20、…、100**，AMC23 + AIME24，**Avg@16**，最大回复 **49152 tokens（48K）**。
 
-  SwanLab：公开项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_17_Qwen3.5-9B_nothinking_teacher_G5_tau50_100steps_8GPU`。
+  SwanLab 私有项目 **OPTS**，Group **Qwen3.5**；运行名：`opts_17_Qwen3.5-9B_nothinking_teacher_G5_tau50_100steps_8GPU`。
 
   启动命令：
 
@@ -341,7 +345,7 @@ redis-cli -p 6379 ping
 - 评估采样：01–11 最大回复 32768 tokens，12–17 为 49152 tokens；temperature 0.6、top_p 0.95，单次 Actor rollout 最多 64 条。
 - Actor 上下文预算：01–11 为 40960，12–17 为 57344，分别覆盖 8192 prompt + 32K/48K 回复；Learner 训练序列预算均为 16384。
 - vLLM 使用 CUDA Graph，`enforce_eager: false`。
-- SwanLab 使用公开项目 **[OPTS](https://swanlab.cn/@qhe/OPTS)**，Group 见各组实验。
+- SwanLab 使用私有项目 **[Post_Training/OPTS](https://swanlab.cn/@Post_Training/OPTS)**，Group 见各组实验。
 
 启动脚本默认创建 tmux 会话，并打印日志、退出状态文件及 attach 命令。
 正式结果保存在 `outputs/<run.name>/`，评估对应的 adapter 保存在 `eval_adapters/step_*`；

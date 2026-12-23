@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from utils.swanlab_privacy import init_public_run, private_error, private_project_options, public_metric_key
+from utils.swanlab_privacy import format_run_error, init_public_run, private_project_options
 
 if TYPE_CHECKING:
     from engine.pipeline import TrainingPipeline
@@ -53,7 +53,7 @@ def _pipeline_node_namespaces(pipeline: "TrainingPipeline") -> frozenset[str]:
     """Return the exact Worker namespaces declared by the resolved pipeline."""
 
     namespaces = frozenset(node.node_id for node in pipeline.nodes)
-    if not namespaces or any("/" in namespace or not public_metric_key(namespace) for namespace in namespaces):
+    if not namespaces or any(not namespace or "/" in namespace for namespace in namespaces):
         raise ValueError("Pipeline node IDs used for SwanLab metrics must be non-empty and contain no '/'.")
     if namespaces & _FRAMEWORK_NAMESPACES:
         raise ValueError("Pipeline node IDs must not conflict with SwanLab framework namespaces.")
@@ -67,7 +67,7 @@ def _algorithm_namespace(config: Mapping[str, object], *, reserved_namespaces: f
     algo_name = _optional_text(algorithm_cfg.get("algo_name"), "algorithm.algo_name")
     if algo_name is None:
         raise ValueError("algorithm.algo_name must be a non-empty string.")
-    if "/" in algo_name or not public_metric_key(algo_name):
+    if "/" in algo_name:
         raise ValueError("algorithm.algo_name must not contain '/'.")
     if algo_name in reserved_namespaces:
         raise ValueError(
@@ -108,10 +108,7 @@ def _flatten_numeric_metrics(metrics: Mapping[str, object], *, prefix: str = "")
 
     flattened: dict[str, float | int] = {}
     for raw_key, value in metrics.items():
-        raw_text = str(raw_key).strip()
-        if not public_metric_key(raw_text):
-            continue
-        key = raw_text.strip("/")
+        key = str(raw_key).strip().strip("/")
         if not key:
             continue
         full_key = f"{prefix}/{key}" if prefix else key
@@ -343,9 +340,9 @@ class SwanLabLogger:
                 if saved_run_id is not None and run_id != saved_run_id:
                     raise RuntimeError("SwanLab resumed a different experiment than the saved identity.")
                 self.seed_run_id(run_id)
-            except Exception:
+            except Exception as error:
                 try:
-                    run.finish(state="crashed", error="SwanLab cloud run identity could not be persisted.")
+                    run.finish(state="crashed", error=format_run_error(error))
                 except Exception:
                     pass
                 raise
@@ -412,9 +409,8 @@ class SwanLabLogger:
         run, self._run = self._run, None
         if run is None:
             return
-        detail = private_error(error)
         try:
-            run.finish(state=state, error=detail)
+            run.finish(state=state, error=format_run_error(error))
         except Exception as finish_error:  # Never hide a Worker cleanup path behind telemetry.
             print(f"[SwanLab] WARNING: finish failed: {finish_error}", flush=True)
 

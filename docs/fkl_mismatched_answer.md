@@ -34,7 +34,7 @@ bash scripts/start_train.sh --no-tmux configs/training/fkl_mismatched_answer/qwe
 
 全局 batch 为 32 题 × 每题 8 回复，训练 100 steps；LoRA r=64、alpha=128，学习率 5e-6。训练最大回复 8192，temperature=1、top-p=1；评测最大回复 32768，temperature=0.6、top-p=0.95。初始及每 10 steps 依次评测 AMC23、AIME24，Avg@16，并按既有配置保存检查点。
 
-Actor 与 Learner 共用八卡，维持现有异步流水线及评测期间的 rollout 预取屏障。评测的同题回复分散至多卡，逐数据集记录截断率。SwanLab 使用公开的 TCPO Project，group 为 Qwen3-1.7B，上传配置使用既有隐私过滤。
+Actor 与 Learner 共用八卡，维持现有异步流水线及评测期间的 rollout 预取屏障。评测的同题回复分散至多卡，逐数据集记录截断率。SwanLab 使用私有项目 `Post_Training/TCPO`，group 为 Qwen3-1.7B，上传完整配置和运行日志。
 
 ## 双卡验证，有 tmux
 

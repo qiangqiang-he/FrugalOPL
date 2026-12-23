@@ -152,7 +152,7 @@ class CorrectSolutionStore:
 
 def run_correct_solution_collection(config, *, config_path=None):
     from utils.eval import _evaluation_worker, _worker_message_or_raise, _stop_workers, _WORKER_READY
-    from utils.swanlab_privacy import init_public_run, private_project_options
+    from utils.swanlab_privacy import format_run_error, init_public_run, private_project_options
     from utils import prompts
     from transformers import AutoTokenizer
 
@@ -279,6 +279,10 @@ def run_correct_solution_collection(config, *, config_path=None):
             cloud.finish()
         print('GSM8K_COMPLETE ' + json.dumps(report), flush=True)
         return report
+    except BaseException as error:
+        if cloud is not None:
+            cloud.finish(state='crashed', error=format_run_error(error))
+        raise
     finally:
         if workers:
             _stop_workers(workers, tasks, force=forced)

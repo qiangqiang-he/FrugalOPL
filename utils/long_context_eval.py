@@ -264,7 +264,7 @@ def run_long_context(config):
     tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True)
     prompts = encode_prompts(tokenizer, rows, opts, actor["engine"]["max_model_len"])
     if len(opts["profiles"]) == 1:
-        # EvaluationLogger uses this field for the public thinking-mode label.
+        # EvaluationLogger uses this field for the thinking-mode label.
         opts["enable_thinking"] = next(iter(opts["profiles"].values()))["enable_thinking"]
     elif run.get("swanlab", {}).get("enabled"):
         raise ValueError("Use one reasoning profile per SwanLab run")
@@ -311,7 +311,7 @@ def run_long_context(config):
         summary.update(run_name=run["name"], swanlab=logger.identity)
         evaluation.write_json(root / "summary.json", summary)
         logger.log_summary(summary)
-    except BaseException:
-        logger.finish(failed=True)
+    except BaseException as error:
+        logger.finish(error=error)
         raise
     logger.finish()

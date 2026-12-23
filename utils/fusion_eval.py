@@ -360,14 +360,14 @@ def experiment(config, root):
         yield None
         return
     import swanlab
-    from utils.swanlab_privacy import init_public_run
+    from utils.swanlab_privacy import format_run_error, init_public_run
 
     tracking = init_public_run(swanlab, config=config, name=run["name"], group=run["group"],
                                job_type="evaluation", log_dir=str(root / "swanlog"), **options)
     try:
         yield tracking
-    except BaseException:
-        tracking.finish(state="crashed")
+    except BaseException as error:
+        tracking.finish(state="crashed", error=format_run_error(error))
         raise
     else:
         tracking.finish()

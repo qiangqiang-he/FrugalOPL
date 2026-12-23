@@ -13,7 +13,7 @@ L=\operatorname{mean}_{\text{有效回复 token}}
 
 三组均为八卡、No thinking、100 次实际优化更新、batch 32 题 × 每题 8 回复。训练生成上限 8192，温度 1.0、top-p 1.0。初始及每 10 步依次评测 AMC23、AIME24，Avg@16、温度 0.6、top-p 0.95、生成上限 32768，并保存 LoRA。学习率 5e-6，LoRA r=64、alpha=128。
 
-继续使用 Actor/Learner 共卡调度、同题评测回复跨卡分配、评测期间下一 batch rollout 预取和 Learner 释放屏障。SwanLab 记录到公开 `TCPO` Project，group 为模型名称；过滤本地路径与个人信息。记录 `standard_fkl_loss`、`standard_fkl_unclipped_kl`、恒为零的 `standard_fkl_clip_fraction`、熵、生成长度及各评测数据集的截断率。损失、辅助 KL 和熵统一按有效回复 token 归约；关闭 CLIP 后，两条 KL 损失指标数值一致。
+继续使用 Actor/Learner 共卡调度、同题评测回复跨卡分配、评测期间下一 batch rollout 预取和 Learner 释放屏障。SwanLab 将完整配置和运行日志记录到私有项目 `Post_Training/TCPO`，group 为模型名称。记录 `standard_fkl_loss`、`standard_fkl_unclipped_kl`、恒为零的 `standard_fkl_clip_fraction`、熵、生成长度及各评测数据集的截断率。损失、辅助 KL 和熵统一按有效回复 token 归约；关闭 CLIP 后，两条 KL 损失指标数值一致。
 
 ## 编号与八卡启动命令：无 tmux
 

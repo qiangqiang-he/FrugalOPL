@@ -22,7 +22,7 @@
 - 初始及每 10 步依次在 AMC23、AIME24 评测 Avg@16；同题回复跨卡分散，每个数据集记录截断率。
 - 每 10 步保存学生 LoRA；学习率 5e-6，LoRA r=64、alpha=128、dropout=0。
 - vLLM 使用 CUDA Graph，`enforce_eager=false`。评测预取下一批 rollout 后，仍须等待评测全部结束才放行 Learner。
-- SwanLab 为公开 TCPO Project，group=Qwen3-1.7B，只公开教师模型名称和算法超参，不上传本地模型路径或提示文本。
+- SwanLab 记录到私有项目 `Post_Training/TCPO`，group 为 Qwen3-1.7B。完整配置包含教师模型路径和配置中的提示文本。
 
 ## 八卡正式启动：无 tmux
 

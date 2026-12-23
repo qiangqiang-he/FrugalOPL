@@ -1,4 +1,4 @@
-"""Scalar-only SwanLab reporting for standalone base/LoRA evaluation."""
+"""SwanLab reporting for standalone base/LoRA evaluation."""
 from __future__ import annotations
 
 import hashlib
@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from utils.swanlab_privacy import init_public_run, private_project_options, public_metric_key
+from utils.swanlab_privacy import format_run_error, init_public_run, private_project_options
 
 
 class EvaluationLogger:
@@ -54,8 +54,8 @@ class EvaluationLogger:
             return
         payload = {}
         for name, dataset in summary['datasets'].items():
-            if not public_metric_key(name) or '/' in name:
-                raise ValueError('Evaluation dataset names must be safe single-component metric labels.')
+            if not name or '/' in name:
+                raise ValueError("Evaluation dataset names must be non-empty and contain no '/'.")
             metrics = dataset['metrics']
             k = int(metrics['rollouts_per_prompt'])
             for key in (f'avg_at_{k}', f'pass_at_{k}', 'average_response_length', 'truncation_rate',
@@ -74,7 +74,7 @@ class EvaluationLogger:
         # Do not silently declare an evaluation successful if metric upload fails.
         self.run.log(payload, step=1)
 
-    def finish(self, *, failed=False):
+    def finish(self, *, error=None):
         if self.run is not None:
-            self.run.finish(state='crashed' if failed else 'success',
-                            error='Standalone evaluation failed; details are retained in local logs.' if failed else None)
+            self.run.finish(state='crashed' if error is not None else 'success',
+                            error=format_run_error(error))

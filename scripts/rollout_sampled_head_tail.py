@@ -25,7 +25,7 @@ import yaml
 
 from utils.prompts import MATH_PROMPT
 from utils.sampled_head_tail import METRICS, QUANTILES, StreamingStats, atomic_json
-from utils.swanlab_privacy import init_public_run
+from utils.swanlab_privacy import format_run_error, init_public_run
 
 
 def log(message):
@@ -317,6 +317,7 @@ def supervisor(config_path, config):
         raise ValueError("Refusing to mix a different study into this output")
     atomic_json(existing, identity)
     tracker = None
+    run_error = None
     stop = [False]
     children = {}
     restarts = {rank: 0 for rank in range(len(config["gpus"]))}
@@ -365,6 +366,9 @@ def supervisor(config_path, config):
             if all_done:
                 break
             time.sleep(2)
+    except BaseException as error:
+        run_error = error
+        raise
     finally:
         request_stop()
         for process in children.values():
@@ -376,7 +380,8 @@ def supervisor(config_path, config):
         for handle in handles:
             handle.close()
         if tracker:
-            tracker.finish()
+            tracker.finish(state="crashed" if run_error is not None else "success",
+                           error=format_run_error(run_error))
 
 
 def main():

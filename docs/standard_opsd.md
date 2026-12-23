@@ -23,7 +23,7 @@ Teacher 使用冻结基座、关闭 LoRA 和梯度；Student 使用 LoRA 接受�
 
 Qwen3-1.7B 使用四卡，Qwen3-4B、Qwen3-8B 使用八卡；三组均为 No thinking、100 次优化更新、batch 32 题 × 每题 8 回复。训练生成上限 8192；初始及每 10 步依次评测 AMC23、AIME24，Avg@16、温度 0.6、top-p 0.95、生成上限 32768，并保存 LoRA。学习率 5e-6，LoRA r=64、alpha=128。沿用 Actor/Learner 共卡调度、评测回复跨卡分配、评测期间 rollout 预取及 Learner 释放屏障。
 
-SwanLab 使用公开的 `TCPO` Project，group 为模型名；继续过滤本地路径、提示正文和其他个人信息。记录 `standard_opsd_loss`、`standard_opsd_unclipped_kl`、`standard_opsd_clip_fraction`、熵、训练生成长度，以及各评测数据集的截断率。
+SwanLab 使用私有项目 `Post_Training/TCPO`，group 为模型名。完整配置和日志中会保留本地路径与提示正文。记录 `standard_opsd_loss`、`standard_opsd_unclipped_kl`、`standard_opsd_clip_fraction`、熵、训练生成长度，以及各评测数据集的截断率。
 
 ## 四卡／八卡启动命令：无 tmux
 

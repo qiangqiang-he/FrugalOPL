@@ -1189,8 +1189,8 @@ def run_evaluation(config, *, config_path=None):
         if logger.identity is not None:
             summary['swanlab'] = logger.identity
             write_json(output_dir / 'summary.json', summary)
-    except BaseException:
-        logger.finish(failed=True)
+    except BaseException as error:
+        logger.finish(error=error)
         raise
     else:
         logger.finish()

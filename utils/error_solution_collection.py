@@ -335,7 +335,7 @@ def _zero_adapter(path, model_path):
 
 def run_error_solution_collection(config, *, config_path=None):
     from utils.eval import _evaluation_worker, _worker_message_or_raise, _stop_workers, _WORKER_READY
-    from utils.swanlab_privacy import init_public_run, private_project_options
+    from utils.swanlab_privacy import format_run_error, init_public_run, private_project_options
     import string
     from utils import prompts
     cfg = dict(config['collection'])
@@ -538,11 +538,13 @@ def run_error_solution_collection(config, *, config_path=None):
                          if isinstance(value,(int,float))},step=progress['completed_batches']+1)
             cloud.finish()
         return progress
+    except BaseException as error:
+        if cloud is not None:
+            cloud.finish(state='crashed', error=format_run_error(error))
+        raise
     finally:
         grader.close()
         _stop_workers(workers, tasks, force=forced)
         store.progress()
         store.export(destination)
         store.db.close()
-        if forced and cloud is not None:
-            cloud.finish(state='crashed', error='Detailed diagnostics remain in server logs.')

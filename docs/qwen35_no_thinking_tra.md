@@ -47,7 +47,7 @@ export FRUGALOPL_MODEL_PATH="${FRUGALOPL_MODELS_ROOT}/Qwen3.5-9B"
 bash scripts/start_train.sh --no-tmux configs/training/tra/qwen3_5_9b_no_thinking_n0p1_alpha0p1_100steps_8GPU.yaml
 ```
 
-SwanLab 仍为公开 TCPO Project，group 为各模型名称，run name 含 `no-thinking`；不上传模型路径或提示内容。
+SwanLab 使用私有项目 `Post_Training/TCPO`，group 为各模型名称，run name 含 `no-thinking`。配置中的路径和提示内容会原样上传。
 
 ## 本地验证与正式运行边界
 
@@ -59,6 +59,6 @@ bash scripts/start_train.sh --tmux tests/configs/qwen35_no_thinking/qwen3_5_2b.y
 
 测试配置、原生层名报告及输出仅保留在本地 `tests/outputs/qwen35_no_thinking_20261130/`，不提交 GitHub。
 
-三组均显式设置 `algorithm.enable_thinking: false`，学生生成、特权教师评分和定期评测共享该值；SwanLab 公开配置为 `no-thinking`。编号 43–45 保持不变，配置及启动路径中的模式名同步改为 `no_thinking`。
+三组均显式设置 `algorithm.enable_thinking: false`，学生生成、特权教师评分和定期评测共享该值；SwanLab 记录的模式为 `no-thinking`。编号 43–45 保持不变，配置及启动路径中的模式名同步改为 `no_thinking`。
 
 2026-11-30 No thinking 修正版验证：155 项 WSL CPU 检查通过，覆盖三个模型的完整 LoRA 结构、权重形状、原生提示模板及 CPU 更新。2B 另完成双 RTX 4090 上两次实际更新及两轮短评测，实际审计学生／教师／评测三类提示均为 No thinking，186 个 LoRA 层全部更新，CUDA Graph、检查点热加载和评测预取屏障通过。4B、9B 本轮仅执行结构与 CPU 验证；正式八卡三组均待运行。测试离线记录，临时检查点已清理，双卡已释放。

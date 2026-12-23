@@ -8,11 +8,11 @@
 
 ## SwanLab 记录范围与名称
 
-云端只上传选定的实验参数和数值指标：模型公开名称、算法、thinking 模式、采样与优化参数、LoRA 参数、准确率、长度、熵、各数据集截断率及吞吐。配置中的本地模型路径、数据/输出路径、Redis 地址、凭据、提示词内容均不会复制到云端。
+新实验上传完整配置和数值指标，包括模型及数据路径、Redis 地址、配置中的提示词、采样与优化参数、准确率、截断率和吞吐。请通过仓库外的环境文件提供凭据，避免在配置、命令行或日志中写入密钥。
 
-SDK 的终端采集、运行环境、主机信息、Git、依赖快照和 SwanLab 本地目录采集关闭；数值型 GPU/CPU 利用率监控保留。异常详情保留在本地日志，云端只记录固定说明。此边界通过 SDK 的 `Settings` 配置，在初始化前生效，参考 [官方设置说明](https://docs.swanlab.cn/api/py-settings.html)。本地 YAML 和启动日志仍保留完整内容，便于调试。
+SwanLab 采集标准输出、标准错误、异常堆栈、硬件与运行环境、Git 信息、依赖快照及 CPU/GPU 监控数据。使用 SwanLab 0.10.1 续跑已有实验时，SDK 会限制部分采集功能。本地启动日志仍保留进程输出。
 
-项目为公开的 [qhe/TCPO](https://swanlab.cn/@qhe/TCPO)，group 使用模型名称。名称示例：
+项目为私有的 [Post_Training/TCPO](https://swanlab.cn/@Post_Training/TCPO)，group 使用模型名称。以下是实验名示例。
 
 - `FKL_Qwen3-1.7B_no-thinking_100steps_4gpus`
 - `tra_self_shot_Qwen3-1.7B_no-thinking_100steps_8gpus`
@@ -104,7 +104,7 @@ bash scripts/start_train.sh --no-tmux configs/training/tra_random_shot/qwen3_1p7
 bash scripts/start_train.sh --no-tmux configs/training/tra_true_answer/qwen3_1p7b_100steps_8GPU.yaml
 ```
 
-三组名称分别以 `tra_self_shot`、`tra_random_shot`、`tra_true_answer` 开头，仍含模型、`no-thinking`、步数和 GPU 数，group 仍为 `Qwen3-1.7B`。指数指标位于各自算法命名空间下，例如 `tra_random_shot/tra_ratio_power`。随机示例池的内容指纹和 seed 保存在本地检查点，用于恢复时核对；示例内容与路径不会上传 SwanLab。
+三组名称分别以 `tra_self_shot`、`tra_random_shot`、`tra_true_answer` 开头，仍含模型、`no-thinking`、步数和 GPU 数，group 仍为 `Qwen3-1.7B`。指数指标位于各自算法命名空间下，例如 `tra_random_shot/tra_ratio_power`。随机示例池的内容指纹和 seed 保存在本地检查点，用于恢复时核对。配置或日志中出现的示例内容与路径会上传 SwanLab。
 
 ## Qwen3-4B、Qwen3-8B：TRA 不匹配 solution one-shot
 
