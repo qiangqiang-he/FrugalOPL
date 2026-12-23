@@ -237,7 +237,16 @@ def load_dataset_records(
     if not dataset_path.is_file():
         raise FileNotFoundError(f"Evaluation dataset does not exist: {dataset_path}")
 
-    raw_records = _extract_record_list(_read_json_records(dataset_path), dataset_path)
+    payload = _read_json_records(dataset_path)
+    if "key" in cfg:
+        key = cfg["key"]
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Evaluation dataset key must be a non-empty string.")
+        if not isinstance(payload, Mapping) or not isinstance(payload.get(key), list):
+            raise ValueError(f"Expected a list under {key!r} in {dataset_path}.")
+        raw_records = payload[key]
+    else:
+        raw_records = _extract_record_list(payload, dataset_path)
     if cfg.get("error_solution_path") is not None:
         error_path = _resolve_input_path(cfg["error_solution_path"], config_path=resolved_config)
         raw_records = _join_error_solutions(raw_records, error_path)

@@ -561,6 +561,17 @@ class Learner:
                                  controller_data.get('max_prompt_length')) if external_cfg else None)
         self.lora_enabled = bool(_mapping(self.policy_cfg.get("lora", {}), "run.policy.lora").get("enabled", False))
         self.offload_frozen_base_between_turns = self.execution_cfg.get("offload_frozen_base_between_turns", False)
+        self.tp_size = self.scheduling_plan.learner_tp
+        self.tp_group = None
+        if self.tp_size > 1:
+            lora = self.policy_cfg.get("lora", {})
+            if (self.world_size != len(configured_gpu_ids)
+                    or self.config.get("algorithm", {}).get("plugin") != "OPTSPlugin"
+                    or self.external_teacher is not None or self.teacher_sync_interval != -1
+                    or not self.lora_enabled or lora.get("dropout", 0) != 0
+                    or self.cpu_offload or self.offload_frozen_base_between_turns
+                    or self.deepspeed_config()["zero_optimization"]["stage"] != 0):
+                raise ValueError("Learner TP requires dedicated ZeRO-0 OPTS ranks and frozen self-teaching with dropout-free LoRA.")
         if not isinstance(self.offload_frozen_base_between_turns, bool):
             raise ValueError("learner.execution.offload_frozen_base_between_turns must be boolean.")
         if self.offload_frozen_base_between_turns and (not self.lora_enabled or self.cpu_offload):
@@ -735,6 +746,11 @@ class Learner:
 
         self.model = self._attach_or_restore_lora(self.model)
         self._initialize_forward_kl_teacher_adapter()
+        if self.tp_size > 1:
+            from engine.qwen3_moe_tp import create_tp_group, shard_qwen3_moe
+            self.initialize_distributed()
+            self.tp_group = create_tp_group(self.tp_size)
+            topology = shard_qwen3_moe(self.model, self.tp_group)
         self._validate_model_load_headroom()
         self.model.to(self.device)
         self._model_on_gpu = self.device.type == "cuda"
@@ -750,6 +766,9 @@ class Learner:
         if self.cpu_offload:
             self._validate_cpu_offload_optimizer_layout()
         self._restore_training_state()
+        if self.tp_size > 1:
+            print("LEARNER_TP_READY", dict(topology, rank=self.rank, gpu=self.gpu_id,
+                  dp_rank=self.rank // self.tp_size, model_bytes=self._model_size_bytes()), flush=True)
         if not self.pause_on_cuda_oom_only:
             self._validate_runtime_memory_after_load()
         if self.cpu_offload or self.offload_frozen_base_between_turns:
@@ -2730,7 +2749,10 @@ class Learner:
             # Unsupported wrappers must not silently normalize model.grad when
             # the optimizer actually consumes a separate accumulation buffer.
             self._optimizer_gradient_state(strict=True)
-        slots = math.ceil(len(micro_batches) / self.world_size)
+        tp_size = getattr(self, "tp_size", 1)
+        replicas = self.world_size // tp_size
+        replica_rank = self.rank // tp_size
+        slots = math.ceil(len(micro_batches) / replicas)
         metric_sums: dict[str, float] = {}
         metric_weights: dict[str, float] = {}
         objective_sum = 0.0
@@ -2741,7 +2763,7 @@ class Learner:
         self._zero_grad()
 
         for slot in range(slots):
-            micro_index = slot * self.world_size + self.rank
+            micro_index = slot * replicas + replica_rank
             if micro_index < len(micro_batches):
                 batch = _move_tensors_to_device(micro_batches[micro_index], self.device)
                 if not isinstance(batch, dict):  # pragma: no cover - recursive helper invariant.
@@ -2783,6 +2805,8 @@ class Learner:
                 # This avoids backpropagating an unnormalized token sum.
                 weight = float(valid_token_count) if token_aggregation else 1.0
                 denominator = response_token_total if token_aggregation else total_rollouts
+                # TP peers contribute disjoint parts of each LoRA gradient.
+                # The world average must sum those parts before averaging DP.
                 scale = self.world_size * weight / float(denominator)
                 if needs_update_backward:
                     self._backward(-objective * scale)
@@ -2815,6 +2839,8 @@ class Learner:
         global_valid_tokens: int | None = None
         if token_aggregation:
             token_count = torch.tensor([local_valid_tokens, local_update_tokens], dtype=torch.int64, device=self.device)
+            if self.rank % tp_size:
+                token_count.zero_()  # Count each TP replica's samples once.
             if _distributed_active():
                 dist.all_reduce(token_count, op=dist.ReduceOp.SUM)
             global_valid_tokens = int(token_count[0].item())
@@ -2868,7 +2894,7 @@ class Learner:
             metric_weights = {}
             local_valid_tokens = 0
             counted_rollouts = 0
-            for item in gathered:
+            for item in gathered[::tp_size]:
                 if not isinstance(item, Mapping):
                     raise RuntimeError("Learner metric gather returned an invalid payload.")
                 objective_sum += float(item.get("objective_sum", 0.0))

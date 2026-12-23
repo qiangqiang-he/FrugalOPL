@@ -268,6 +268,7 @@ def apply_generation_chat_template(
     messages: list[dict[str, str]],
     *,
     enable_thinking: bool,
+    reasoning_effort: str | None = None,
 ) -> str:
     """Render one generation-ready chat prompt with a narrow compatibility fallback.
 
@@ -280,16 +281,21 @@ def apply_generation_chat_template(
     if not isinstance(enable_thinking, bool):
         raise TypeError("enable_thinking must be a boolean.")
     apply_template: Callable[..., object] = require_chat_template_tokenizer(tokenizer).apply_chat_template
+    if reasoning_effort is not None and (
+        not enable_thinking or not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
+    ):
+        raise ValueError("Explicit reasoning_effort needs thinking enabled and a nonempty level.")
     try:
         rendered = apply_template(
             messages,
             tokenize=False,
             add_generation_prompt=True,
             enable_thinking=enable_thinking,
+            **({"reasoning_effort": reasoning_effort} if reasoning_effort is not None else {}),
         )
     except TypeError as error:
         message = str(error).lower()
-        if "enable_thinking" not in message or "keyword" not in message:
+        if reasoning_effort is not None or "enable_thinking" not in message or "keyword" not in message:
             raise
         rendered = apply_template(
             messages,

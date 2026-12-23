@@ -96,6 +96,8 @@ def _load_evaluation_datasets(value: object) -> dict[str, list[dict[str, object]
 
     datasets: dict[str, list[dict[str, object]]] = {}
     for index, (implicit_name, raw_dataset) in enumerate(entries):
+        if implicit_name is None and isinstance(raw_dataset, str):
+            raw_dataset = {"name": raw_dataset, "path": "data/OPTS_test.json", "key": raw_dataset}
         dataset = _mapping(raw_dataset, f"controller.data.eval[{index}]")
         name = dataset.get("name", implicit_name)
         if not isinstance(name, str) or not name.strip() or "/" in name:
@@ -176,6 +178,13 @@ class Controller:
 
         self.run_name, self.redis_prefix = self._run_name_and_redis()
         self.max_steps = _positive_int(self.controller_cfg.get("max_steps"), "controller.max_steps")
+        # Large checkpoints on shared storage can exceed the managers' local
+        # startup deadline. Keep the existing defaults for all other runs.
+        self._ready_kwargs: dict[str, int] = {}
+        if "worker_ready_timeout_sec" in self.controller_cfg:
+            self._ready_kwargs["timeout_sec"] = _positive_int(
+                self.controller_cfg["worker_ready_timeout_sec"], "controller.worker_ready_timeout_sec"
+            )
         self.rado_enabled = self.config.get('algorithm', {}).get('plugin') == 'RADOPlugin'
         self.train_prompt_batch_size = _positive_int(
             self.controller_cfg.get("train_prompt_batch_size"),
@@ -1071,6 +1080,7 @@ class Controller:
                 from engine.evaluation_replies import run_distributed_reply_evaluation
                 partial_stop = run_distributed_reply_evaluation(
                     self, client, records=dataset_records, evaluation_id=evaluation_id, cache=cache,
+                    data_source=dataset_name,
                     question_results=question_results, stop_from_partial=stop_from_partial,
                     actor_manager=actor_manager, learner_manager=learner_manager, teacher_manager=teacher_manager,
                     on_actor_idle=on_actor_idle if dataset_name == list(self.eval_datasets)[-1] else None)
@@ -1199,6 +1209,7 @@ class Controller:
                             rollouts_per_prompt=self.eval_rollouts_per_prompt,
                             save_rollouts=self.save_eval_rollouts,
                             start_index=start,
+                            data_source=dataset_name,
                         )
                     cache.save(index,start,completed_questions)
                     question_results.extend(completed_questions)
@@ -1657,10 +1668,20 @@ class Controller:
             # Learner first means an Actor can hand off its initial trajectory
             # as soon as vLLM becomes ready instead of filling an orphan queue.
             learner_manager.start()
+            # Dedicated TP Actors can load their shards while the Learner
+            # initializes. No evaluation or rollout is issued until both
+            # managers are ready. Keep shared-device initialization serial.
+            parallel_load = (
+                not self.scheduling.shared and self.scheduling.actor_tp > 1
+                and not teacher_manager
+                and self.config["run"].get("runtime", {}).get("process_start_method", "spawn") == "spawn"
+            )
+            if parallel_load:
+                actor_manager.start()
             # On a shared GPU, loading multiple model runtimes concurrently
             # creates an avoidable transient peak.  Wait for each complete
             # Worker type before the next one begins model initialization.
-            learner_manager.wait_until_ready()
+            learner_manager.wait_until_ready(**self._ready_kwargs)
             learner_supervisor = threading.Thread(
                 target=learner_manager.join,
                 name="FrugalOPL-LearnerSupervisor",
@@ -1673,7 +1694,7 @@ class Controller:
                 # ready consumer before Actor begins generation.  This launch
                 # order is independent of the configured signal-flow order.
                 manager.start()
-                manager.wait_until_ready()
+                manager.wait_until_ready(**self._ready_kwargs)
                 teacher_supervisor = threading.Thread(
                     target=manager.join,
                     name=f"FrugalOPL-{node_id}-Supervisor",
@@ -1681,8 +1702,9 @@ class Controller:
                 )
                 teacher_supervisor.start()
                 supervisors.append(teacher_supervisor)
-            actor_manager.start()
-            actor_manager.wait_until_ready()
+            if not parallel_load:
+                actor_manager.start()
+            actor_manager.wait_until_ready(**self._ready_kwargs)
             actor_supervisor = threading.Thread(
                 target=actor_manager.join,
                 name="FrugalOPL-ActorSupervisor",

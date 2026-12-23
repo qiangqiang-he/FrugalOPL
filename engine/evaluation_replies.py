@@ -51,7 +51,8 @@ def merge_reply_trajectories(parts, question_count, replies):
 
 def run_distributed_reply_evaluation(controller, client, *, records, evaluation_id, cache,
                                      question_results, stop_from_partial, actor_manager,
-                                     learner_manager, teacher_manager, on_actor_idle=None):
+                                     learner_manager, teacher_manager, on_actor_idle=None,
+                                     data_source=""):
     from utils.eval import build_question_results
     replies = controller.eval_rollouts_per_prompt
     gpu_ids = tuple(controller.scheduling.actor_gpu_ids)
@@ -114,7 +115,8 @@ def run_distributed_reply_evaluation(controller, client, *, records, evaluation_
         if not wave["remaining"]:
             trajectory = merge_reply_trajectories(wave["parts"], len(wave["records"]), replies)
             results = build_question_results(wave["records"], trajectory, rollouts_per_prompt=replies,
-                                         save_rollouts=controller.save_eval_rollouts)
+                                         save_rollouts=controller.save_eval_rollouts,
+                                         data_source=data_source)
             for (original_index, _), question in zip(wave["original"], results, strict=True):
                 question["record_index"] = original_index
                 cache.save(original_index, original_index, [question])

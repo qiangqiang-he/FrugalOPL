@@ -55,6 +55,7 @@ class SelfShotOPSDPlugin(KLOPSDPlugin):
         return apply_generation_chat_template(
             self._tokenizer, messages,
             enable_thinking=getattr(self, '_teacher_enable_thinking', self._enable_thinking),
+            reasoning_effort=getattr(self, '_teacher_reasoning_effort', None),
         )
 
     def compute_objective(self, batch: Signals) -> ObjectiveResult:

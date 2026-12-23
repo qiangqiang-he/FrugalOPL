@@ -31,7 +31,8 @@ class OPTSPlugin(TRAV2Plugin):
             raise ValueError('OPTS uses opts_clip, opts_gain and opts_tau; TRA parameters are not accepted.')
         unknown = {key for key in cfg if key.startswith('opts_')} - {
             'opts_clip', 'opts_gain', 'opts_tau', 'opts_teacher_context', 'opts_teacher_enable_thinking',
-            'opts_excluded_token_ids', 'opts_position_top_k', 'opts_position_min_denominator'}
+            'opts_excluded_token_ids', 'opts_position_top_k', 'opts_position_min_denominator',
+            'opts_teacher_reasoning_effort'}
         if unknown:
             raise ValueError(f'Unknown OPTS parameters: {sorted(unknown)}')
         self._position_top_k = cfg.pop('opts_position_top_k', 1024)
@@ -45,6 +46,7 @@ class OPTSPlugin(TRAV2Plugin):
         self._teacher_context = cfg.pop('opts_teacher_context', 'question' if self.requires_external_teacher else 'privileged')
         self._teacher_enable_thinking = cfg.pop('opts_teacher_enable_thinking',
             False if self.requires_external_teacher else runtime.enable_thinking)
+        self._teacher_reasoning_effort = cfg.pop('opts_teacher_reasoning_effort', None)
         if self._teacher_context not in {'privileged', 'question'}:
             raise ValueError('opts_teacher_context must be privileged or question.')
         if type(self._teacher_enable_thinking) is not bool:
@@ -75,7 +77,8 @@ class OPTSPlugin(TRAV2Plugin):
         if self._teacher_context == 'privileged':
             return super()._render_teacher_record(record)
         return apply_generation_chat_template(self._tokenizer, self._teacher_messages(record),
-                                              enable_thinking=self._teacher_enable_thinking)
+                                              enable_thinking=self._teacher_enable_thinking,
+                                              reasoning_effort=self._teacher_reasoning_effort)
 
     def _render_privileged_prompt(self, record):
         if self._teacher_context == 'privileged':

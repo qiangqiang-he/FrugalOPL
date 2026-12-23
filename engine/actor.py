@@ -77,6 +77,8 @@ _TRAIN_REQUEST_FIELDS = frozenset({"prompts", "sampling", "return_signals", "req
 # per-run knobs: they protect process cleanup, not experiment semantics.
 _EXCLUSIVE_GPU_SHUTDOWN_GRACE_SEC = 5.0
 _SHARED_GPU_SHUTDOWN_GRACE_SEC = 30.0
+# TP EngineCore waits for its child processes to release their NCCL groups.
+_TP_SHUTDOWN_GRACE_SEC = 30.0
 _TERMINATE_SHUTDOWN_GRACE_SEC = 5.0
 _KILL_SHUTDOWN_JOIN_SEC = 5.0
 
@@ -85,7 +87,7 @@ _KILL_SHUTDOWN_JOIN_SEC = 5.0
 class _GenerateRequest:
     """One caller's generation request queued for a merged vLLM invocation."""
 
-    prompts: list[str]
+    prompts: list[str | dict[str, list[int]]]
     sampling: object
     require_return: dict[str, object]
     future: Future
@@ -794,6 +796,7 @@ class Actor:
         gpu_id: int | None = None,
         gpu_gate: GpuGate | None = None,
         round_gate: object | None = None,
+        evaluation_gpu_ids: Sequence[int] | None = None,
     ) -> None:
         if not isinstance(config, Mapping):
             raise TypeError("config must be a mapping.")
@@ -884,6 +887,16 @@ class Actor:
         if configured_gpu_ids and gpu_id not in configured_gpu_ids:
             raise ValueError("gpu_id must be one of actor.gpu_ids.")
         self.gpu_id = gpu_id
+        self._evaluation_gpu_ids: tuple[int, ...] | None = None
+        if evaluation_gpu_ids is not None:
+            group = tuple(evaluation_gpu_ids)
+            if (not group or any(type(item) is not int or item < 0 for item in group)
+                    or len(set(group)) != len(group) or group[0] != gpu_id
+                    or any(item not in configured_gpu_ids for item in group)):
+                raise ValueError('Offline evaluation GPU groups must contain distinct configured GPU ids.')
+            if plugin is not None or gpu_gate is not None or round_gate is not None:
+                raise ValueError('Tensor-parallel evaluation must own dedicated GPUs without training gates.')
+            self._evaluation_gpu_ids = group
         if gpu_gate is not None and gpu_gate.physical_gpu_id != gpu_id:
             raise ValueError("Actor GPU gate must match the Actor physical gpu_id.")
         # Direct Actor construction in CPU tests and standalone use remains a
@@ -894,9 +907,15 @@ class Actor:
         self._wave_policy_version: int | None = None
         self.plugin = plugin
 
-        self.max_batches_per_turn = (
-            resolve_scheduling(self.config).actor_batches_per_wave if "learner" in self.config else 1
-        )
+        self.max_batches_per_turn = 1
+        self._training_gpu_ids = None
+        self._actor_leaders = tuple(configured_gpu_ids)
+        if "learner" in self.config and evaluation_gpu_ids is None:
+            plan = resolve_scheduling(self.config)
+            self._actor_leaders = plan.actor_gpu_ids
+            self.max_batches_per_turn = plan.actor_batches_per_wave
+            if plan.actor_tp > 1:
+                self._training_gpu_ids = plan.actor_group(gpu_id)
         self.collect_timeout_sec = float(self.engine_cfg.get("collect_timeout_sec", 0.03))
         if self.collect_timeout_sec < 0:
             raise ValueError("actor.engine.collect_timeout_sec must be non-negative.")
@@ -1095,7 +1114,7 @@ class Actor:
             llm_kwargs = {
                 "model": model_path,
                 "seed": int(self.run_cfg.get("seed", 42)),
-                "tensor_parallel_size": 1,
+                "tensor_parallel_size": self._engine_tensor_parallel_size(),
                 "enable_lora": self.lora_enabled,
                 "max_lora_rank": self._max_lora_rank,
                 "max_logprobs": self.max_logprobs,
@@ -1105,6 +1124,12 @@ class Actor:
                 "trust_remote_code": policy_trust_remote_code(self.policy_cfg),
                 "enforce_eager": bool(self.engine_cfg.get("enforce_eager", False)),
             }
+            if self.lora_enabled and "target_modules" in self.lora_cfg:
+                targets = self.lora_cfg["target_modules"]
+                if not isinstance(targets, list) or not targets or not all(
+                        isinstance(name, str) and name.strip() for name in targets):
+                    raise ValueError("actor.lora.target_modules must list vLLM module suffixes.")
+                llm_kwargs["lora_target_modules"] = targets
             if self.sleep_engine_after_turn:
                 # vLLM rejects sleep()/wake_up() unless this is selected when
                 # the EngineCore is constructed.  It does not alter the CUDA
@@ -1149,6 +1174,22 @@ class Actor:
                 self.lora_enabled = False
                 llm_kwargs["enable_lora"] = False
                 self.llm = LLM(**llm_kwargs)
+            group = self._evaluation_gpu_ids or self._training_gpu_ids
+            if group is not None:
+                import json
+                backend = getattr(getattr(self.llm, 'llm_engine', None), 'vllm_config', None)
+                actual_tp = getattr(getattr(backend, 'parallel_config', None), 'tensor_parallel_size', None)
+                actual_eager = getattr(getattr(backend, 'model_config', None), 'enforce_eager', None)
+                mode = getattr(getattr(backend, "compilation_config", None), "cudagraph_mode", None)
+                if actual_tp != len(group) or actual_eager is not False:
+                    raise RuntimeError('Actual vLLM tensor parallelism/CUDA Graph configuration differs.')
+                if self._training_gpu_ids and (mode is None or str(mode).upper().endswith("NONE")):
+                    raise RuntimeError('No CUDA Graph mode configured on the training Actor.')
+                prefix = "TRAIN_TP_ENGINE_READY " if self._training_gpu_ids else "OFFLINE_TP_ENGINE_READY "
+                print(prefix + json.dumps(dict(
+                    gpu_ids=group, tensor_parallel_size=actual_tp, cudagraph_mode=str(mode),
+                    enforce_eager=actual_eager, cuda_visible_devices=os.environ.get('CUDA_VISIBLE_DEVICES'))),
+                    flush=True)
             if track_entropy:
                 self.llm.collective_rpc("install_generation_entropy")
             try:
@@ -1178,11 +1219,7 @@ class Actor:
     def _validate_engine_config(self) -> None:
         if self.engine_cfg.get("enforce_eager", False) is not False:
             raise ValueError("actor.engine.enforce_eager must be false; Actor always uses CUDA Graphs.")
-        if int(self.engine_cfg.get("tensor_parallel_size", 1)) != 1:
-            raise ValueError(
-                "actor.engine.tensor_parallel_size must be 1: Actor scales through one "
-                "independent vLLM process per actor.gpu_ids entry."
-            )
+        self._engine_tensor_parallel_size()
         utilization = float(self.engine_cfg.get("gpu_memory_utilization", 0.30))
         if not 0 < utilization < 1:
             raise ValueError("actor.engine.gpu_memory_utilization must be strictly between 0 and 1.")
@@ -1191,6 +1228,20 @@ class Actor:
             raise ValueError("actor.engine.max_model_len must be positive.")
         if float(self.runtime_cfg.get("minimum_free_gpu_memory_gb", 3)) < 0:
             raise ValueError("run.runtime.minimum_free_gpu_memory_gb must be non-negative.")
+
+    def _engine_tensor_parallel_size(self) -> int:
+        value = self.engine_cfg.get('tensor_parallel_size', 1)
+        if type(value) is not int or value < 1:
+            raise ValueError('actor.engine.tensor_parallel_size must be a positive integer.')
+        group = getattr(self, '_evaluation_gpu_ids', None) or getattr(self, '_training_gpu_ids', None)
+        if group is None and value != 1:
+            raise ValueError(
+                "actor.engine.tensor_parallel_size must be 1 without a dedicated GPU group."
+            )
+        if group is not None:
+            if len(group) != value or os.environ.get('CUDA_VISIBLE_DEVICES') != ','.join(map(str, group)):
+                raise ValueError('Actor GPU visibility must exactly match tensor_parallel_size.')
+        return value
 
     def _bounded_vllm_resource_kwargs(self) -> dict[str, object]:
         """Return the small, validated vLLM resource-control surface.
@@ -1209,13 +1260,20 @@ class Actor:
                 raise ValueError(f"actor.engine.{key} must be a positive integer.")
             result[key] = value
 
-        for key in ("enable_chunked_prefill", "scheduler_reserve_full_isl"):
+        for key in ("enable_chunked_prefill", "scheduler_reserve_full_isl", "language_model_only",
+                    "enable_prefix_caching", "disable_custom_all_reduce"):
             if key not in self.engine_cfg:
                 continue
             value = self.engine_cfg[key]
             if not isinstance(value, bool):
                 raise ValueError(f"actor.engine.{key} must be a boolean.")
             result[key] = value
+
+        if "checkpoint_load_threads" in self.engine_cfg:
+            threads = self.engine_cfg["checkpoint_load_threads"]
+            if type(threads) is not int or threads < 1:
+                raise ValueError("actor.engine.checkpoint_load_threads must be a positive integer.")
+            result["model_loader_extra_config"] = {"enable_multithread_load": True, "num_threads": threads}
 
         raw_compilation = self.engine_cfg.get("compilation_config")
         if raw_compilation is None:
@@ -1503,7 +1561,7 @@ class Actor:
 
     def generate_rollouts(
         self,
-        prompts: list[str],
+        prompts: list[str | dict[str, list[int]]],
         sampling: object,
         require_return: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
@@ -1514,8 +1572,14 @@ class Actor:
         prompt, computes an algorithm signal, or accesses the Controller.
         """
 
-        if not isinstance(prompts, list) or not all(isinstance(prompt, str) for prompt in prompts):
-            raise TypeError("prompts must be a list[str].")
+        if not isinstance(prompts, list) or not all(
+            isinstance(prompt, str) or (
+                isinstance(prompt, dict) and set(prompt) == {"prompt_token_ids"}
+                and isinstance(prompt["prompt_token_ids"], list) and prompt["prompt_token_ids"]
+                and all(type(token) is int and token >= 0 for token in prompt["prompt_token_ids"])
+            ) for prompt in prompts
+        ):
+            raise TypeError("prompts must contain strings or explicit prompt_token_ids.")
         self._validate_sampling_input(sampling)
         # Validate requests before a caller waits on the generation thread.
         normalized_requirements = self._normalize_return_signals(require_return)
@@ -1532,7 +1596,7 @@ class Actor:
         future: Future = Future()
         self._request_queue.put(
             _GenerateRequest(
-                prompts=list(prompts),
+                prompts=copy.deepcopy(prompts),
                 sampling=sampling,
                 require_return=normalized_requirements,
                 future=future,
@@ -1818,13 +1882,29 @@ class Actor:
 
         template = self._evaluation_template(prompt_alias)
         enable_thinking = self._evaluation_enable_thinking(evaluation)
-        prompts = [
-            self._apply_chat_template(
-                self._render_evaluation_messages(template, record, record_index),
-                enable_thinking=enable_thinking,
-            )
-            for record_index, record in enumerate(source)
-        ]
+        native_ids = evaluation.get("use_chat_template_token_ids", False)
+        if type(native_ids) is not bool:
+            raise TypeError("actor.evaluation.use_chat_template_token_ids must be a boolean.")
+        template_kwargs = evaluation.get("chat_template_kwargs", {})
+        if not isinstance(template_kwargs, Mapping) or any(
+            key in template_kwargs for key in ("tokenize", "add_generation_prompt", "enable_thinking")
+        ):
+            raise ValueError("Evaluation chat_template_kwargs cannot override tokenization or thinking switches.")
+        if template_kwargs and not native_ids:
+            raise ValueError("Evaluation chat_template_kwargs requires use_chat_template_token_ids.")
+        prompts = []
+        for record_index, record in enumerate(source):
+            messages = self._render_evaluation_messages(template, record, record_index)
+            if native_ids:
+                ids = self.tokenizer.apply_chat_template(
+                    messages, tokenize=True, add_generation_prompt=True,
+                    enable_thinking=enable_thinking, **dict(template_kwargs),
+                )
+                if not isinstance(ids, list) or not ids or any(type(token) is not int or token < 0 for token in ids):
+                    raise TypeError("Native chat template must return a non-empty list of token IDs.")
+                prompts.append({"prompt_token_ids": ids})
+            else:
+                prompts.append(self._apply_chat_template(messages, enable_thinking=enable_thinking))
         sampling = copy.deepcopy(generation)
         sampling["n"] = rollouts_per_prompt
         if reply_plan is not None:
@@ -2106,7 +2186,7 @@ class Actor:
     def _run_batched_generate(self, requests: list[_GenerateRequest]) -> None:
         if self.llm is None:
             raise RuntimeError("Actor engine is not initialized.")
-        merged_prompts: list[str] = []
+        merged_prompts: list[str | dict[str, list[int]]] = []
         merged_params: list[object] = []
         prompt_counts: list[int] = []
         entropy_requested = False
@@ -2144,10 +2224,10 @@ class Actor:
             if entropy_requested:
                 self.llm.collective_rpc("begin_generation_entropy", args=(len(requests),))
             try:
-                outputs = generate(
-                    merged_prompts, merged_params, lora_request=lora_request, use_tqdm=False,
-                    tokenization_kwargs={"add_special_tokens": False},
-                )
+                tokenize_kwargs = ({"tokenization_kwargs": {"add_special_tokens": False}}
+                                   if any(isinstance(prompt, str) for prompt in merged_prompts) else {})
+                outputs = generate(merged_prompts, merged_params, lora_request=lora_request,
+                                   use_tqdm=False, **tokenize_kwargs)
             finally:
                 if entropy_requested:
                     entropy = self.llm.collective_rpc("finish_generation_entropy")[0]
@@ -2222,7 +2302,8 @@ class Actor:
         if self.tokenizer is None:
             raise RuntimeError('Native context budgeting needs the actual Actor tokenizer.')
         for prompt, param in zip(prompts, params, strict=True):
-            tokens = self.tokenizer.encode(prompt, add_special_tokens=False)
+            tokens = (prompt["prompt_token_ids"] if isinstance(prompt, dict)
+                      else self.tokenizer.encode(prompt, add_special_tokens=False))
             budget = response_budget(limit, (len(tokens),), int(param.max_tokens))
             if int(getattr(param, 'min_tokens', 0) or 0) > budget:
                 raise ValueError('min_tokens exceeds the remaining native context.')
@@ -2670,9 +2751,9 @@ class Actor:
             global_count = _shard_integer(shard, "global_prompt_count", minimum=1)
             questions, _answers = controller_questions_and_answers(source)
             if (
-                not questions or shard_index >= shard_count or shard_count > len(self.actor_cfg["gpu_ids"])
+                not questions or shard_index >= shard_count or shard_count > len(self._actor_leaders)
                 or offset + len(questions) > global_count
-                or (shard.get("assigned_gpu_id") if pooled else self.actor_cfg["gpu_ids"][shard_index]) != self.gpu_id
+                or (shard.get("assigned_gpu_id") if pooled else self._actor_leaders[shard_index]) != self.gpu_id
             ):
                 raise ValueError("Actor wave question shard does not match its directed GPU assignment.")
             prepared_batches.append(self._prepare_training_batch(source))
@@ -2937,8 +3018,8 @@ class Actor:
         else:  # pragma: no cover - multiprocessing Event always provides wait.
             time.sleep(seconds)
 
-    def _shutdown_vllm_engine_core(self, llm: object) -> None:
-        """Best-effort explicit shutdown for a fully idle vLLM EngineCore.
+    def _cleanup_uniproc_groups(self, llm: object) -> None:
+        """Explicitly release the single-process executor's NCCL groups.
 
         vLLM 0.19's ``UniProcExecutor.shutdown`` does not call
         ``destroy_model_parallel`` or ``destroy_distributed_environment``.
@@ -2976,6 +3057,15 @@ class Actor:
                 "using its ordinary EngineCore shutdown only.",
                 flush=True,
             )
+
+    def _shutdown_vllm_engine_core(self, llm: object) -> None:
+        """Release an idle engine using the cleanup path for its executor."""
+        # MultiprocExecutor serializes non-string RPCs itself, so sending the
+        # UniProc bytes would double-serialize the callback. Each TP worker
+        # already destroys both groups in WorkerProc.shutdown().
+        group = getattr(self, "_training_gpu_ids", None) or getattr(self, "_evaluation_gpu_ids", None)
+        if not group or len(group) == 1:
+            self._cleanup_uniproc_groups(llm)
 
         llm_engine = getattr(llm, "llm_engine", None)
         engine_core = getattr(llm_engine, "engine_core", None)
@@ -3050,7 +3140,7 @@ def _build_plugin(factory: PluginFactory | None, tokenizer: object) -> Algorithm
 
 
 class ActorManager:
-    """Launch and supervise one independent Actor process per configured GPU."""
+    """Launch and supervise one independent Actor process per GPU group."""
 
     def __init__(
         self,
@@ -3068,19 +3158,8 @@ class ActorManager:
         actor_cfg = _mapping(self.config.get("actor"), "actor")
         run_cfg = _mapping(self.config.get("run"), "run")
         runtime_cfg = _mapping(run_cfg.get("runtime", {}), "run.runtime")
-        engine_cfg = _mapping(actor_cfg.get("engine"), "actor.engine")
-        raw_gpu_ids = actor_cfg.get("gpu_ids", [])
-        if not isinstance(raw_gpu_ids, list):
-            raise ValueError("actor.gpu_ids must be a list of GPU ids.")
-        self.gpu_ids = [self._validated_gpu_id(gpu_id) for gpu_id in raw_gpu_ids]
-        if len(set(self.gpu_ids)) != len(self.gpu_ids):
-            raise ValueError("actor.gpu_ids may not contain duplicates.")
-        if not self.gpu_ids:
-            raise ValueError("actor.gpu_ids must contain at least one GPU id.")
-        if int(engine_cfg.get("tensor_parallel_size", 1)) != 1:
-            raise ValueError(
-                "actor.engine.tensor_parallel_size must be 1; use multiple actor.gpu_ids for multi-GPU Actors."
-            )
+        _mapping(actor_cfg.get("engine"), "actor.engine")
+        self.gpu_ids = list(self.scheduling.actor_gpu_ids)
         minimum = float(runtime_cfg.get("minimum_free_gpu_memory_gb", 3))
         if minimum < 0:
             raise ValueError("run.runtime.minimum_free_gpu_memory_gb must be non-negative.")
@@ -3387,6 +3466,8 @@ class ActorManager:
     def _shutdown_grace_sec(self) -> float:
         """Return the cooperative grace period for this Manager's children."""
 
+        if self.scheduling.actor_tp > 1:
+            return _TP_SHUTDOWN_GRACE_SEC
         with self._process_lock:
             gpu_ids = tuple(self.processes)
         if any(self._uses_shared_gpu_gate(gpu_id) for gpu_id in gpu_ids):
@@ -3501,7 +3582,16 @@ def _actor_worker_main(
     # Set this before vLLM, transformers, or torch are imported in the child.
     from utils.process_lifecycle import isolate_worker_group
     isolate_worker_group()
-    os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+    group = resolve_scheduling(config).actor_group(gpu_id) if "learner" in config else (gpu_id,)
+    os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, group))
+    # Independent engines start concurrently. Give each one a distinct
+    # starting port for vLLM's distributed rendezvous and fallback search.
+    runtime = _mapping(_mapping(config.get("run"), "run").get("runtime", {}), "run.runtime")
+    if "vllm_port_base" in runtime:
+        base = runtime["vllm_port_base"]
+        if type(base) is not int or not 1024 <= base <= 65535 - 64 * gpu_id:
+            raise ValueError("run.runtime.vllm_port_base must yield an available non-privileged port.")
+        os.environ["VLLM_PORT"] = str(base + 64 * gpu_id)
     # Direct manager use has no Controller-created registry, but it must still
     # follow the same ownership path as a Controller-managed worker.  Keeping
     # one stable object here also makes the initialization permit and each
@@ -3515,9 +3605,7 @@ def _actor_worker_main(
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    run_cfg = _mapping(config.get("run"), "run")
-    runtime_cfg = _mapping(run_cfg.get("runtime", {}), "run.runtime")
-    restart_cfg = _mapping(runtime_cfg.get("restart", {}), "run.runtime.restart")
+    restart_cfg = _mapping(runtime.get("restart", {}), "run.runtime.restart")
     retry_delay = max(0.0, float(restart_cfg.get("worker_restart_delay_sec", 5)))
 
     while not stop_event.is_set():

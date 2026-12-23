@@ -49,6 +49,7 @@ class PGOPSDPlugin(PGOPDPlugin):
         if not math.isfinite(self._advantage_clip) or self._advantage_clip <= 0:
             raise ValueError("PG-OPSD advantage_clip must be a positive finite number.")
         self._max_prompt_length = runtime.max_prompt_length
+        self._student_reasoning_effort = runtime.algorithm.get("reasoning_effort")
 
     @classmethod
     def from_runtime_config(cls, tokenizer: object, runtime: AlgorithmRuntimeConfig) -> "PGOPSDPlugin":
@@ -114,6 +115,7 @@ class PGOPSDPlugin(PGOPDPlugin):
             self._tokenizer,
             [{"role": "user", "content": render_prompt_from_record(self._train_template, record)}],
             enable_thinking=self._enable_thinking,
+            reasoning_effort=self._student_reasoning_effort,
         )
         self._assert_prompt_within_limit(prompt, kind="student")
         return prompt

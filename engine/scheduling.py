@@ -23,6 +23,13 @@ class SchedulingPlan:
     max_inflight_batches: int
     shared: bool
     overlap: bool = False
+    actor_tp: int = 1
+    learner_tp: int = 1
+    actor_groups: tuple[tuple[int, ...], ...] = ()
+
+    def actor_group(self, gpu_id: int) -> tuple[int, ...]:
+        """Identify a dedicated vLLM replica by its first physical device."""
+        return self.actor_groups[self.actor_gpu_ids.index(gpu_id)]
 
     @property
     def actor_batches_per_wave(self) -> int:
@@ -69,6 +76,20 @@ def resolve_scheduling(config: Mapping[str, object]) -> SchedulingPlan:
             raise ValueError(
                 f"{worker}.{name}.max_batches_per_turn is removed; use controller.max_inflight_batches."
             )
+    distributed = learner.get("distributed", {})
+    if not isinstance(distributed, Mapping):
+        raise ValueError("learner.distributed must be a mapping.")
+    actor_tp = actor.get("engine", {}).get("tensor_parallel_size", 1)
+    learner_tp = distributed.get("tensor_parallel_size", 1)
+    for role, ids, width in (("actor", actor_ids, actor_tp), ("learner", learner_ids, learner_tp)):
+        if type(width) is not int or width < 1 or len(ids) % width:
+            raise ValueError(f"{role}.gpu_ids count must be divisible by a positive integer tensor_parallel_size.")
+    if actor_tp > 1 or learner_tp > 1:
+        if overlap:
+            raise ValueError("Training tensor_parallel_size must be 1 on shared GPUs.")
+        if any(node.get("class") == "Teacher" for node in config.get("pipeline", [])):
+            raise ValueError("Tensor-parallel training requires dedicated devices without a Teacher worker.")
+    groups = tuple(actor_ids[i:i + actor_tp] for i in range(0, len(actor_ids), actor_tp))
     streaming = controller.get("overlap_actor_learner", False)
     if not isinstance(streaming, bool):
         raise ValueError("controller.overlap_actor_learner must be boolean.")
@@ -93,7 +114,8 @@ def resolve_scheduling(config: Mapping[str, object]) -> SchedulingPlan:
                 or not ds_config.get("managed_gradient_accumulation", True)
                 or ds_config.get("gradient_accumulation_steps", 1) != 1):
             raise ValueError("Actor/Learner overlap requires ZeRO stage 0, managed accumulation and GAS=1.")
-    return SchedulingPlan(actor_ids, learner_ids, inflight, bool(overlap), streaming)
+    return SchedulingPlan(tuple(g[0] for g in groups), learner_ids, inflight, bool(overlap), streaming,
+                          actor_tp, learner_tp, groups)
 
 
 def question_shards(question_count: int, gpu_ids: tuple[int, ...]) -> list[tuple[int, int, int]]:
