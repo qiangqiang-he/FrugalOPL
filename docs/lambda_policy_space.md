@@ -1,5 +1,7 @@
 # OPTS 八卡评测与训练清单
 
+**编号 01、02、05 的评测均已完成。**
+
 在仓库根目录逐组运行，01–10 使用 8 张 H800 做评测，11 使用 8 张卡训练。所有命令均在前台执行。将 `../models` 换成实际模型目录。
 
 ```bash
@@ -16,14 +18,14 @@ unset FRUGALOPL_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
 
 **07–10**　在 OPTS-Test 全部 10 个数据集上对比四个思考档位，每档评测 1,578 题、25,248 条回复。4 个 TP=2 副本，每个副本最多并发 32 条，`max_response_length=81920`（80K），`max_model_len=90112`。
 
-01. **[Qwen3-4B 2507 · 策略空间](../configs/eval/lambda_policy_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的 logits，每卡并发 24 条。
+01. **已完成**　**[Qwen3-4B 2507 · 策略空间](../configs/eval/lambda_policy_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的 logits，每卡并发 24 条。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/qwen3_4b_2507.yaml
     ```
 
-02. **[Qwen3-4B 双模式 · 策略空间](../configs/eval/lambda_policy_space/qwen3_4b_modes.yaml)**　同一份 `Qwen3-4B` 权重分别开启和关闭思考，融合两种模式的 logits，每卡并发 24 条。
+02. **已完成**　**[Qwen3-4B 双模式 · 策略空间](../configs/eval/lambda_policy_space/qwen3_4b_modes.yaml)**　同一份 `Qwen3-4B` 权重分别开启和关闭思考，融合两种模式的 logits，每卡并发 24 条。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
@@ -44,7 +46,7 @@ unset FRUGALOPL_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
     bash scripts/start_eval.sh --no-tmux configs/eval/lambda_policy_space/olmo3_7b_ngram.yaml
     ```
 
-05. **[Qwen3-4B 2507 · 参数空间](../configs/eval/lambda_parameter_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的权重，固定 Thinking 模板，每卡并发 24 条。
+05. **已完成**　**[Qwen3-4B 2507 · 参数空间](../configs/eval/lambda_parameter_space/qwen3_4b_2507.yaml)**　融合 `Qwen3-4B-Thinking-2507` 和 `Qwen3-4B-Instruct-2507` 的权重，固定 Thinking 模板，每卡并发 24 条。
 
     ```bash
     export FUSION_MODEL_ROOT="$(realpath ../models)"
