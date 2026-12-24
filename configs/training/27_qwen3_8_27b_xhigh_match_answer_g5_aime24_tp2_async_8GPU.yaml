@@ -1,0 +1,194 @@
+eval_interval: 10
+save_ckpt_interval: 10
+save_question_accuracy: true
+run:
+  seed: 42
+  tcpo_v1_tuning:
+    enabled: false
+  prompts:
+    train: KL_OPSD_STUDENT_PROMPT
+    evaluation: KL_OPSD_STUDENT_PROMPT
+  storage:
+    output_root: outputs
+    lora_adapter_root: null
+  swanlab:
+    enabled: true
+    project: OPTS
+    workspace: Post_Training
+    public: false
+    mode: online
+  redis:
+    url: redis://127.0.0.1:16327/0
+    clear_run_keys_on_start: true
+    serializer: pickle
+    key_prefix: opts_27_qwen38_27b_xhigh_match_answer_encourage_g5_aime24
+  runtime:
+    process_start_method: spawn
+    minimum_free_gpu_memory_gb: 0
+    pause_on_cuda_oom_only: false
+    restart:
+      enabled: false
+      worker_restart_delay_sec: 5
+      manager_poll_interval_sec: 2
+    vllm_port_base: 25400
+  policy:
+    dtype: bfloat16
+    trust_remote_code: false
+    lora:
+      enabled: true
+      rank: 64
+      alpha: 128
+      dropout: 0.0
+      target_modules: model\.language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|linear_attn\.(in_proj_qkv|in_proj_z|in_proj_b|in_proj_a|out_proj)|mlp\.(gate_proj|up_proj|down_proj))
+    model_name_or_path: ../models/Qwen3.8-27B
+    model_loader: multimodal_lm
+  group: Open_Weight
+  name: opts_27_Qwen3.8-27B_xhigh_match_answer_encourage_G5_tau50_AIME24_TP2_async_100steps_8GPU
+pipeline:
+- id: controller
+  class: Controller
+- id: actor
+  class: Actor
+  plugin_hook: collect_actor_signals
+  cpu_offload: false
+- id: learner
+  class: Learner
+  plugin_hook: collect_learner_signals
+  objective_fn: compute_objective
+  cpu_offload: false
+controller:
+  max_steps: 100
+  # Dedicated GPUs dispatch two consecutive single-batch waves.
+  max_inflight_batches: 2
+  train_prompt_batch_size: 32
+  overlap_actor_learner: false
+  prefetch_train_during_evaluation: false
+  prefetch_work_stealing: false
+  queue_poll_timeout_sec: 1
+  data:
+    train:
+      name: OPTS_train
+      path: data/OPTS_train.json
+      drop_missing_answer: true
+    eval:
+    - AIME24
+    max_prompt_length: 8192
+    max_response_length: 8192
+  evaluation_stop: null
+  worker_ready_timeout_sec: 7200
+actor:
+  engine:
+    tensor_parallel_size: 2
+    enforce_eager: false
+    max_model_len: 40960
+    gpu_memory_utilization: 0.9
+    max_num_seqs: 32
+    max_num_batched_tokens: 2048
+    enable_chunked_prefill: true
+    sleep_engine_after_turn: false
+    sleep_level: 1
+    collect_timeout_sec: 0.03
+    logprobs:
+      default: 0
+      max: 16
+    compilation_config:
+      cudagraph_capture_sizes:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+      - 32
+    kv_cache_memory_bytes: 25769803776
+    disable_custom_all_reduce: true
+    checkpoint_load_threads: 6
+    language_model_only: true
+    scheduler_reserve_full_isl: false
+  lora:
+    enabled: true
+    max_rank: 64
+  evaluation:
+    enabled: true
+    datasets:
+    - AIME24
+    before_training: true
+    distribute_replies: true
+    work_stealing: true
+    max_examples: null
+    rollouts_per_batch: 64
+    rollouts_per_prompt: 16
+    save_rollouts: true
+    generation:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: -1
+      max_response_length: 32768
+      seed: 42
+    use_chat_template_token_ids: true
+    chat_template_kwargs:
+      return_dict: false
+      reasoning_effort: xhigh
+      preserve_thinking: true
+  gpu_ids:
+  - 0
+  - 1
+  - 2
+  - 3
+learner:
+  max_sequence_length: 16384
+  distributed:
+    backend: nccl
+    master_addr: 127.0.0.1
+    timeout_sec: 3600
+    tensor_parallel_size: 2
+    master_port: 32027
+  execution:
+    gradient_checkpointing: true
+    clip_grad_norm: 0.1
+    offload_frozen_base_between_turns: false
+    tra_v2_head_token_chunk_size: 1024
+  optimizer:
+    type: adamw
+    lr: 2.0e-05
+    betas:
+    - 0.9
+    - 0.999
+    eps: 1.0e-08
+    weight_decay: 0.0
+  scheduler:
+    type: constant
+  checkpoint:
+    save_initial: true
+    max_keep: 4
+    periodic_max_keep: 1
+  gpu_ids:
+  - 4
+  - 5
+  - 6
+  - 7
+algorithm:
+  kl_top_k: 256
+  loss_aggregation: token
+  enable_thinking: true
+  self_shot_format: conversation
+  teacher_sync_interval: -1
+  kl_temperature: 1.0
+  kl_token_clip: null
+  training_sampling:
+    temperature: 1.0
+    top_p: 1.0
+    top_k: -1
+    max_tokens: 8192
+    n: 8
+    seed: 42
+  plugin: OPTSPlugin
+  algo_name: opts
+  opts_clip: 4.0
+  opts_gain: 5.0
+  opts_tau: 50.0
+  opts_position_top_k: 1024
+  opts_position_min_denominator: 1.0e-08
+  reasoning_effort: xhigh
+  opts_teacher_context: match_answer
+  opts_teacher_enable_thinking: true
+  opts_teacher_reasoning_effort: xhigh

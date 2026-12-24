@@ -14,6 +14,8 @@ from utils.tra_v2 import positive_number
 
 from .algorithm_base import ObjectiveResult
 from .plugin_registry import register_plugin_class
+from .kl_opsd_plugin import KLOPSDPlugin
+from .opts_match_answer import ENCOURAGE_PROMPT, MATCH_ANSWER_PROMPT, matched_prompts
 from .tra_v2_plugin import TRAV2Plugin
 
 
@@ -47,8 +49,8 @@ class OPTSPlugin(TRAV2Plugin):
         self._teacher_enable_thinking = cfg.pop('opts_teacher_enable_thinking',
             False if self.requires_external_teacher else runtime.enable_thinking)
         self._teacher_reasoning_effort = cfg.pop('opts_teacher_reasoning_effort', None)
-        if self._teacher_context not in {'privileged', 'question'}:
-            raise ValueError('opts_teacher_context must be privileged or question.')
+        if self._teacher_context not in {'privileged', 'question', 'match_answer'}:
+            raise ValueError('opts_teacher_context must be privileged, question or match_answer.')
         if type(self._teacher_enable_thinking) is not bool:
             raise ValueError('opts_teacher_enable_thinking must be boolean.')
         if self.requires_external_teacher and (self._teacher_context != 'question' or self._teacher_enable_thinking):
@@ -58,6 +60,22 @@ class OPTSPlugin(TRAV2Plugin):
         cfg.update(tra_v2_clip=parameters['opts_clip'], tra_v2_gain=parameters['opts_gain'],
                    tra_v2_tau=parameters['opts_tau'], tra_v2_direction=-1)
         super().__init__(tokenizer=tokenizer, runtime=replace(runtime, algorithm=cfg))
+
+    def collect_actor_signals(self, signals):
+        if self._teacher_context != 'match_answer':
+            return super().collect_actor_signals(signals)
+        # No teacher context exists until the student has generated the answer.
+        request = KLOPSDPlugin.collect_actor_signals(self, signals)
+        request['return_signals'] = {**request['return_signals'], 'responses': True}
+        return request
+
+    def collect_learner_signals(self, signals):
+        if self._teacher_context != 'match_answer':
+            return super().collect_learner_signals(signals)
+        prompts, self._match_stats = matched_prompts(
+            signals['traj'], self._training_records(signals), self._render_teacher_record,
+            self._prompt_token_count, self._max_prompt_length)
+        return {'teacher_prompts': prompts}
 
     def _training_records(self, signals):
         if self._teacher_context == 'privileged':
@@ -71,6 +89,9 @@ class OPTSPlugin(TRAV2Plugin):
         return records
 
     def _teacher_messages(self, record):
+        if self._teacher_context == 'match_answer':
+            template = MATCH_ANSWER_PROMPT if record['matched_answer'] else ENCOURAGE_PROMPT
+            return [{'role': 'user', 'content': render_prompt_from_record(template, record)}]
         return [{'role': 'user', 'content': render_prompt_from_record(self._train_template, record)}]
 
     def _render_teacher_record(self, record):
@@ -109,6 +130,8 @@ class OPTSPlugin(TRAV2Plugin):
     def on_training_step_completed(self, *, step, metrics):
         policy_step = self.completed
         result = _opts_metrics(super().on_training_step_completed(step=step, metrics=metrics))
+        if self._teacher_context == 'match_answer':
+            result.update(self._match_stats)
         numerator, denominator = (metrics.get(key) for key in POSITION_KEYS[:2])
         valid = (isinstance(numerator, (int, float)) and isinstance(denominator, (int, float))
                  and math.isfinite(numerator) and math.isfinite(denominator)
@@ -125,6 +148,8 @@ class OPTSPlugin(TRAV2Plugin):
 
     def training_state_dict(self):
         state = {**super().training_state_dict(), 'algorithm': 'opts', 'schedule': 'logarithmic'}
+        if self._teacher_context == 'match_answer':
+            state.update(match_answer_version=2, match_answer_fallback='encourage')
         # Preserve the checkpoint schema of experiments 01–09 exactly.
         if self._teacher_context != 'privileged' or self._teacher_enable_thinking != self._enable_thinking:
             state.update(teacher_context=self._teacher_context,

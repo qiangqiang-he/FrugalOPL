@@ -2,7 +2,7 @@
 
 **编号 01、02、04 的评测均已完成。**
 
-在仓库根目录逐组运行，01–09 使用 8 张 H800 做评测，10 使用 8 张卡训练。所有命令均在前台执行。将 `../models` 换成实际模型目录。
+在仓库根目录逐组运行，01–09 使用 8 张 H800 做评测，10、11 使用 8 张卡训练。所有命令均在前台执行。将 `../models` 换成实际模型目录。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
@@ -112,3 +112,50 @@ unset FRUGALOPL_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
     ```
 
     **短验证范围**　已在 8 张 RTX PRO 5000 72GB 上从第 0 步完成 3 次更新。每步 256 条回复，观察到生成和反向传播并行，第 3 批使用第 1 步的 LoRA。短验证把回复上限缩到 1,024 tokens，末尾只跑 1 道 AIME24 的 16 条回复，全部达到长度上限。该验证覆盖调度、LoRA 加载和评测保存流程，未测量 32K 下的准确率。
+
+11. **[Qwen3.8-27B · OPTS 最高档思考训练，按每条回复构造教师提示（match_answer）](../configs/training/27_qwen3_8_27b_xhigh_match_answer_g5_aime24_tp2_async_8GPU.yaml)**
+
+    学生只见原题。教师复用 Learner 上冻结的同一基座。两者均使用 `xhigh`。与第 10 项相比，只改变教师的特权信息，设置 `opts_teacher_context: match_answer`。每条回复独立构造提示，同题的 8 条回复可以给教师 8 个不同的答案。教师提示不含数据集的 `solution` 或标准答案。
+
+    - **有最终答案**　取思考结束后最后一个完整、非空的 `\boxed{...}`，直接告诉教师该预测正确，并要求逐步推导。即使预测与标准答案不同也照用。选择题保留原题及选项，能明确匹配时把字母展开为选项内容。
+    - **没有最终答案**　保留该条回复，肯定当前推理方向并催促作答。思考尚未结束时，推理中的方框不算最终答案。若加入答案后教师提示超长，也使用这条提示。
+
+    两种提示的开头如下，后面均附原题与 `\boxed{}` 输出要求。
+
+    ```text
+    The correct answer to the following problem is {matched_answer}.
+
+    Use this information to guide your reasoning and derive the given answer step by step.
+    ```
+
+    ```text
+    Your reasoning is on the right track. Please finish your reasoning and give the final answer as soon as possible.
+    ```
+
+    每步的 `opts_match_answered` 和 `opts_match_encouraged` 分别记录两种提示的条数，两者之和应等于 `opts_match_total`（256）。`opts_match_overlong` 单独统计其中因提示超长改用鼓励语的条数。
+
+    **正式配置**　使用 8 张 H800，从第 0 步开始。Actor 用 (0, 1)、(2, 3) 两组，Learner 用 (4, 5)、(6, 7) 两组，均为 TP=2。设置 `controller.max_inflight_batches=2`，最多 2 批同时在途。分卡时调度器自动得到 `actor_batches_per_wave=1`，**Actor 单次 rollout 只生成 1 个全局 batch**（32 题 × 8 条回复）。Learner 更新第一批时，Actor 可继续生成第二批。沿用第 10 项的 LoRA、`G=5` 和 `τ=50`。SwanLab 写入私有空间 `Post_Training/OPTS`，实验组为 `Open_Weight`。
+
+    训练使用 `data/OPTS_train.json`，共 100 步，回复上限 8,192 tokens。训练前及每 10 步只评测 `data/OPTS_test.json` 中的 `AIME24`，每题 16 条回复，上限 32,768 tokens。保存评测 rollout，记录 Avg@16、Pass@16、平均回复长度和截断率。每 10 步保存评测 LoRA。
+
+    若 16327 端口尚未运行 Redis，在单独的终端启动。
+
+    ```bash
+    redis-server --bind 127.0.0.1 --port 16327 --save "" --appendonly no
+    ```
+
+    在仓库根目录运行以下命令。使用短临时目录，避免 vLLM 的进程通信路径过长。
+
+    ```bash
+    export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+    export FRUGALOPL_MODEL_PATH="$(realpath ../models/Qwen3.8-27B)"
+    export FRUGALOPL_SWANLAB_ENV_FILE="$HOME/.config/frugalopl/swanlab.env"
+    export VLLM_WORKER_MULTIPROC_METHOD=spawn VLLM_ENGINE_READY_TIMEOUT_S=7200
+    export TMPDIR="$(mktemp -d /tmp/opts27.XXXXXXXX)"
+    unset FRUGALOPL_TEACHER_MODEL_PATH FRUGALOPL_LORA_PATH SWANLAB_RUN_ID
+    bash scripts/start_train.sh --no-tmux configs/training/27_qwen3_8_27b_xhigh_match_answer_g5_aime24_tp2_async_8GPU.yaml
+    ```
+
+    **短验证范围**　在 8 张 RTX PRO 5000 72GB 上从第 0 步完成 3 次更新。每轮各生成 1 批，第二批在第一步更新完成前生成，第三批加载了第 1 步的 LoRA。768 条回复全部参与更新，其中 286 条采用预测答案，482 条采用鼓励提示。已核对第 3 步的 LoRA 和训练状态。
+
+    短测将训练和评测回复上限均设为 1,024 tokens，末尾评测 1 道 AIME24，保存 16 条回复，其中 15 条截断。另用历史回复和构造样例离线验证了答案提取、选择题标签和缺失答案处理。H800 上的正式训练与 32K 评测尚未运行。
