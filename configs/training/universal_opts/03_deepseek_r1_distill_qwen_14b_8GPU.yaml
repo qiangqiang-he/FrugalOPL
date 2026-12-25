@@ -1,6 +1,6 @@
 extends: base.yaml
 run:
-  name: Universal_OPTS_03_DeepSeek-R1-Distill-Qwen-14B_B_G5_tau50_AMC23_16K_100steps_8GPU
+  name: Universal_OPTS_03_DeepSeek-R1-Distill-Qwen-14B_B_G8_tau25_AMC23_16K_100steps_8GPU
   policy:
     model_name_or_path: /models/DeepSeek-R1-Distill-Qwen-14B
   runtime:

@@ -100,8 +100,8 @@ algorithm:
   kl_temperature: 1.0
   kl_token_clip: null
   opts_clip: 4.0
-  opts_gain: 5.0
-  opts_tau: 50.0
+  opts_gain: 8.0
+  opts_tau: 25.0
   opts_position_top_k: 1024
   opts_position_min_denominator: 1.0e-8
   training_sampling: {temperature: 1.0, top_p: 1.0, top_k: -1, max_tokens: 8192, n: 8, seed: 42}

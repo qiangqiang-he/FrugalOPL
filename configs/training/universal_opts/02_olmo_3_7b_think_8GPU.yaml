@@ -1,6 +1,6 @@
 extends: base.yaml
 run:
-  name: Universal_OPTS_02_Olmo-3-7B-Think_B_G5_tau50_AMC23_16K_100steps_8GPU
+  name: Universal_OPTS_02_Olmo-3-7B-Think_B_G8_tau25_AMC23_16K_100steps_8GPU
   policy:
     model_name_or_path: /models/Olmo-3-7B-Think
     olmo3_full_attention_yarn: true
