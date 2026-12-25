@@ -1,0 +1,24 @@
+extends: base.yaml
+run:
+  name: Universal_OPTS_03_DeepSeek-R1-Distill-Qwen-14B_B_G5_tau50_100steps_8GPU
+  policy:
+    model_name_or_path: /models/DeepSeek-R1-Distill-Qwen-14B
+  runtime:
+    vllm_port_base: 26300
+  redis:
+    key_prefix: universal_opts_03
+controller:
+  max_inflight_batches: 2
+actor:
+  gpu_ids: [0, 1, 2, 3]
+  engine:
+    tensor_parallel_size: 1
+    gpu_memory_utilization: 0.85
+    sleep_engine_after_turn: false
+learner:
+  gpu_ids: [4, 5, 6, 7]
+  execution:
+    offload_frozen_base_between_turns: false
+  distributed:
+    tensor_parallel_size: 1
+    master_port: 32303

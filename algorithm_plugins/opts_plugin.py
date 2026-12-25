@@ -19,6 +19,13 @@ from .opts_match_answer import ENCOURAGE_PROMPT, MATCH_ANSWER_PROMPT, matched_pr
 from .tra_v2_plugin import TRAV2Plugin
 
 
+MINIMAL_THINKING_PREFILL = (
+    "Okay, I'll keep my thinking to a minimum while ensuring the answer is correct. "
+    "I'll focus on the most direct approach, work through only the essential reasoning steps, "
+    "and avoid unnecessary exploration, repeated verification, and redundant calculations.\n\n"
+)
+
+
 def _opts_metrics(metrics):
     return {key.replace('tra_v2_', 'opts_', 1): value for key, value in metrics.items()}
 
@@ -49,8 +56,12 @@ class OPTSPlugin(TRAV2Plugin):
         self._teacher_enable_thinking = cfg.pop('opts_teacher_enable_thinking',
             False if self.requires_external_teacher else runtime.enable_thinking)
         self._teacher_reasoning_effort = cfg.pop('opts_teacher_reasoning_effort', None)
-        if self._teacher_context not in {'privileged', 'question', 'match_answer'}:
-            raise ValueError('opts_teacher_context must be privileged, question or match_answer.')
+        if self._teacher_context not in {'privileged', 'question', 'match_answer', 'minimal_prefill'}:
+            raise ValueError('Unknown opts_teacher_context.')
+        if self._teacher_context == 'minimal_prefill' and (
+                not runtime.enable_thinking or not self._teacher_enable_thinking
+                or self._teacher_reasoning_effort is not None):
+            raise ValueError('minimal_prefill requires the same thinking template for Student and Teacher.')
         if type(self._teacher_enable_thinking) is not bool:
             raise ValueError('opts_teacher_enable_thinking must be boolean.')
         if self.requires_external_teacher and (self._teacher_context != 'question' or self._teacher_enable_thinking):
@@ -88,6 +99,19 @@ class OPTSPlugin(TRAV2Plugin):
             raise ValueError('Question-only OPTS requires aligned question records.')
         return records
 
+    def _render_student_prompt(self, record):
+        if self._teacher_context != 'minimal_prefill':
+            return super()._render_student_prompt(record)
+        # Match the assistant boundary used in the AMC23 experiment. Olmo's
+        # template ends in <think> without a newline. No answer data is passed.
+        prompt = super()._render_student_prompt({'question': record['question']})
+        if prompt.endswith('<think>'):
+            prompt += '\n'
+        if not prompt.endswith('<think>\n'):
+            raise ValueError('minimal_prefill requires an open assistant <think> tag.')
+        self._assert_prompt_within_limit(prompt, kind='student')
+        return prompt
+
     def _teacher_messages(self, record):
         if self._teacher_context == 'match_answer':
             template = MATCH_ANSWER_PROMPT if record['matched_answer'] else ENCOURAGE_PROMPT
@@ -95,6 +119,8 @@ class OPTSPlugin(TRAV2Plugin):
         return [{'role': 'user', 'content': render_prompt_from_record(self._train_template, record)}]
 
     def _render_teacher_record(self, record):
+        if self._teacher_context == 'minimal_prefill':
+            return self._render_student_prompt(record) + MINIMAL_THINKING_PREFILL
         if self._teacher_context == 'privileged':
             return super()._render_teacher_record(record)
         return apply_generation_chat_template(self._tokenizer, self._teacher_messages(record),
@@ -148,6 +174,8 @@ class OPTSPlugin(TRAV2Plugin):
 
     def training_state_dict(self):
         state = {**super().training_state_dict(), 'algorithm': 'opts', 'schedule': 'logarithmic'}
+        if self._teacher_context == 'minimal_prefill':
+            state['teacher_prefill'] = MINIMAL_THINKING_PREFILL
         if self._teacher_context == 'match_answer':
             state.update(match_answer_version=2, match_answer_fallback='encourage')
         # Preserve the checkpoint schema of experiments 01–09 exactly.
