@@ -392,7 +392,7 @@ redis-cli -p 6379 ping</del></pre>
 
 # Universal_OPTS
 
-[共用配置](./configs/training/universal_opts/base.yaml) · B（Assistant Prefill） · 每次 rollout 1 个 batch
+[共用配置](./configs/training/universal_opts/base.yaml) · B（Assistant Prefill） · 每次 rollout 1 个 batch · 仅评估 AMC23 · 每题 16 个回复 · 每个回复最多 16,384 tokens
 
 ## 01 · [Qwen3-4B-Thinking-2507](./configs/training/universal_opts/01_qwen3_4b_thinking_2507_8GPU.yaml) · 共置 · TP=1 · in-flight=1
 

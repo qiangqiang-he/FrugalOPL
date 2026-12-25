@@ -1,6 +1,6 @@
 extends: base.yaml
 run:
-  name: Universal_OPTS_01_Qwen3-4B-Thinking-2507_B_G5_tau50_100steps_8GPU
+  name: Universal_OPTS_01_Qwen3-4B-Thinking-2507_B_G5_tau50_AMC23_16K_100steps_8GPU
   policy:
     model_name_or_path: /models/Qwen3-4B-Thinking-2507
   runtime:

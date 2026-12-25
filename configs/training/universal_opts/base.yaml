@@ -42,7 +42,7 @@ controller:
   queue_poll_timeout_sec: 1
   data:
     train: {name: OPTS_train, path: data/OPTS_train.json, drop_missing_answer: true}
-    eval: [AMC23, AIME24]
+    eval: [AMC23]
     max_prompt_length: 8192
     max_response_length: 8192
   evaluation_stop: null
@@ -66,7 +66,7 @@ actor:
   lora: {enabled: true, max_rank: 64}
   evaluation:
     enabled: true
-    datasets: [AMC23, AIME24]
+    datasets: [AMC23]
     before_training: true
     distribute_replies: true
     work_stealing: true
@@ -74,7 +74,7 @@ actor:
     rollouts_per_batch: 64
     rollouts_per_prompt: 16
     save_rollouts: true
-    generation: {temperature: 0.6, top_p: 0.95, top_k: -1, max_response_length: 32768, seed: 42}
+    generation: {temperature: 0.6, top_p: 0.95, top_k: -1, max_response_length: 16384, seed: 42}
 learner:
   gpu_ids: [0, 1, 2, 3, 4, 5, 6, 7]
   max_sequence_length: 16384
